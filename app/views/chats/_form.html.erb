@@ -4,6 +4,7 @@
               id: "chat-form",
               data: { controller: "chat-form", action: "turbo:submit-end->chat-form#reset" },
               class: "flex flex-col gap-2" do |f| %>
+  <%= hidden_field_tag :chat_id, chat.id, id: nil %>
 
   <div data-chat-form-target="preview" class="hidden items-center gap-2 px-1">
     <div class="relative inline-block">

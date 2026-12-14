@@ -9,7 +9,14 @@
 class ChatCompletionJob < ApplicationJob
   queue_as :default
 
+  # One completion per chat at a time. A second message sent mid-reply used to start a
+  # second job, whose repair pass below deleted the first job's in-flight assistant
+  # message as an "orphan". The second job now waits, then answers with the whole history.
+  # The duration outlasts a long tool-heavy turn so the lock isn't released mid-run.
+  limits_concurrency to: 1, key: ->(chat_id) { chat_id }, duration: 15.minutes
+
   def perform(chat_id)
+    broadcast_thinking(chat_id)
     chat = Chat.find(chat_id)
     repair_orphaned_tool_messages(chat)
     SocialMediaPostAgent.find(chat_id, user: chat.user).complete
@@ -46,6 +53,12 @@ class ChatCompletionJob < ApplicationJob
         message.destroy
       end
     end
+  end
+
+  # The controller shows the indicator as the message is sent, but a job that waited behind
+  # another one for the same chat starts after that one's reply removed it.
+  def broadcast_thinking(chat_id)
+    Turbo::StreamsChannel.broadcast_append_to("chat_#{chat_id}", target: "chat-messages", partial: "chats/thinking")
   end
 
   def broadcast_error(chat_id, message)

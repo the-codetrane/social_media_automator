@@ -67,7 +67,7 @@ class ChatCompletionJobTest < ActiveSupport::TestCase
 
     stream = "chat_#{@chat.id}"
     remove_event = broadcasts.find { |type, s, _| type == :remove && s == stream }
-    append_event = broadcasts.find { |type, s, _| type == :append && s == stream }
+    append_event = broadcasts.find { |type, s, kw| type == :append && s == stream && kw[:partial] == "chats/error" }
 
     assert remove_event, "expected thinking indicator to be removed"
     assert_equal "thinking", remove_event.last[:target]
@@ -76,6 +76,31 @@ class ChatCompletionJobTest < ActiveSupport::TestCase
     assert_equal "chat-messages", append_event.last[:target]
     assert_equal "chats/error",   append_event.last[:partial]
     assert_equal "boom",          append_event.last.dig(:locals, :message)
+  end
+
+  test "perform shows the thinking indicator when it starts" do
+    broadcasts = []
+    agent_chat = Object.new
+    agent_chat.define_singleton_method(:complete) { }
+
+    SocialMediaPostAgent.stub(:find, ->(_id, **_kwargs) { agent_chat }) do
+      Turbo::StreamsChannel.stub(:broadcast_append_to, ->(stream, **kw) { broadcasts << [ stream, kw ] }) do
+        ChatCompletionJob.perform_now(@chat.id)
+      end
+    end
+
+    assert_includes broadcasts, [ "chat_#{@chat.id}", { target: "chat-messages", partial: "chats/thinking" } ]
+  end
+
+  # A second job for the same chat used to run alongside the first, and its repair pass
+  # deleted the first one's in-flight assistant message.
+  test "completions for one chat run one at a time, other chats are not held up" do
+    same_chat = [ ChatCompletionJob.new(@chat.id), ChatCompletionJob.new(@chat.id) ]
+    other_chat = ChatCompletionJob.new(chats(:empty_chat).id)
+
+    assert_equal 1, ChatCompletionJob.concurrency_limit
+    assert_equal same_chat.first.concurrency_key, same_chat.last.concurrency_key
+    assert_not_equal same_chat.first.concurrency_key, other_chat.concurrency_key
   end
 
   # ---------------------------------------------------------------------------

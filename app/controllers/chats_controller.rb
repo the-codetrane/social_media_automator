@@ -54,7 +54,26 @@ class ChatsController < ApplicationController
 
   # GET /chat
   def chat
-    @messages = @chat.messages.order(:created_at)
+    @messages = log_messages
+  end
+
+  # GET /chat/messages?chat_id=
+  #
+  # The log as it stands now, for a page that may have missed broadcasts: Turbo Streams are
+  # never replayed, so anything sent while the socket was down (laptop asleep, phone in the
+  # background, a deploy) or before the page subscribed is otherwise lost for good. The page
+  # calls this each time its stream (re)subscribes. If the conversation it shows is gone,
+  # it reloads instead, so it ends up on the chat the next message would go to.
+  def messages
+    if shown_chat_id == @chat.id
+      render turbo_stream: turbo_stream.update(
+        "chat-messages",
+        partial: "chats/log",
+        locals: { messages: log_messages, thinking: params[:thinking].present? && awaiting_reply? }
+      )
+    else
+      render turbo_stream: turbo_stream.refresh(request_id: nil)
+    end
   end
 
   # POST /chat/messages
@@ -66,6 +85,7 @@ class ChatsController < ApplicationController
       redirect_to chat_path, alert: "Message cannot be blank." and return
     end
 
+    shown = shown_chat_id
     roll_conversation_if_oversized
 
     if upload.present?
@@ -77,6 +97,11 @@ class ChatsController < ApplicationController
 
     broadcast_thinking
     ChatCompletionJob.perform_later(@chat.id)
+
+    # The page is subscribed to the stream of the chat it shows. If this message went to
+    # another one (the context rolled over, or the chat was cleared in another tab), nothing
+    # it receives would ever show it, so load the page again on the right chat.
+    return redirect_to(chat_path, status: :see_other) if shown != @chat.id
 
     respond_to do |format|
       format.turbo_stream do
@@ -104,17 +129,59 @@ class ChatsController < ApplicationController
   # DELETE /chat
   def destroy
     @chat.destroy
-    session[:chat_id] = nil
+    # Start the fresh chat now: left empty, the session would fall back to the user's
+    # previous conversation rather than a new one.
+    @chat = build_chat
+    session[:chat_id] = @chat.id
     redirect_to chat_path, notice: "Chat cleared. A new conversation has been started."
   end
 
   private
 
+  # The chat a request acts on is the one the page shows (its forms send chat_id), so a
+  # second tab, or a tab left open across a Clear, can't post into or clear a different
+  # conversation than the one on screen. Without one it's the session's chat, then the
+  # user's newest: the session cookie ends with the browser session, and losing it used to
+  # leave the conversation behind for a blank one.
   def set_chat
-    chat = Chat.find_by(id: session[:chat_id], user: Current.user) || build_chat
+    chat = owned_chat(params[:chat_id]) || owned_chat(session[:chat_id]) || latest_chat || build_chat
     reconcile_model_with_mode(chat)
     session[:chat_id] = chat.id
     @chat = chat
+  end
+
+  def owned_chat(id)
+    Chat.find_by(id: id, user: Current.user) if id.present?
+  end
+
+  def latest_chat
+    Chat.where(user: Current.user).order(id: :desc).first
+  end
+
+  # The chat the page making this request shows, before anything here changes it.
+  def shown_chat_id
+    params[:chat_id].present? ? params[:chat_id].to_i : @chat.id
+  end
+
+  # What the page shows, and the same set the live broadcasts add: the user's messages and
+  # the assistant's text. System prompts, tool results and tool-only turns stay out, which
+  # also keeps large tool payloads from being rendered as Markdown on every load.
+  def log_messages
+    @chat.messages
+         .where(role: %w[user assistant])
+         .where.not(content: [ nil, "" ])
+         .with_attached_attachments
+         .order(:id)
+         .to_a
+  end
+
+  # A reply is still owed while the newest message is the user's, a tool result, or an
+  # assistant turn that called tools.
+  def awaiting_reply?
+    last = @chat.messages.where.not(role: "system").order(:id).last
+    return false unless last
+
+    last.role.to_s != "assistant" || last.ruby_llm_tool_calls.exists?
   end
 
   # The models the picker offers: the local server's model while LocalLlm is on (it can't
