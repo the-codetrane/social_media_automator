@@ -1,6 +1,6 @@
 class Message < ApplicationRecord
-  acts_as_message
-  has_many_attached :attachments
+  # Broadcasts its own messages below, so RubyLLM's Turbo broadcasts stay off.
+  acts_as_message broadcasts: false
 
   # User messages arrive via Chat#add_message → broadcast on create.
   # Assistant messages are first persisted empty by RubyLLM, then updated with
