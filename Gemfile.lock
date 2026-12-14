@@ -150,7 +150,7 @@ GEM
     exifr (1.5.1)
     faker (3.8.0)
       i18n (>= 1.8.11, < 2)
-    faraday (2.15.1)
+    faraday (2.16.0)
       faraday-net_http (>= 2.0, < 3.6)
       json
       logger
@@ -550,7 +550,7 @@ DEPENDENCIES
   debug
   exifr (~> 1.3)
   faker
-  faraday (~> 2.15)
+  faraday (~> 2.16)
   faraday-retry (~> 2.0)
   geocoder (~> 1.8)
   google-apis-youtube_v3
@@ -629,7 +629,7 @@ CHECKSUMS
   et-orbi (1.4.2) sha256=bb555dae668419cb24caa2a293a170e58be6d4df1e017c51f5030bdc133cd20c
   exifr (1.5.1) sha256=ad87a5dbc92946fbf1d8ccd178d557d95d9168e8b3c5c5f381ea2bffcc312521
   faker (3.8.0) sha256=c147b308df73a90f27a4fc84f18d4c22ef0ad9c2a64b2b61c86fd0ca71753efc
-  faraday (2.15.1) sha256=8708154deda739c5e86cc42b74960e23e8491fce0eba9e11639a6a34b1ac288f
+  faraday (2.16.0) sha256=61129eff2d33a61d95d659de0abc553f53a9b9cca876495498a8b1ed711666a6
   faraday-follow_redirects (0.5.0) sha256=5cde93c894b30943a5d2b93c2fe9284216a6b756f7af406a1e55f211d97d10ad
   faraday-multipart (1.2.0) sha256=7d89a949693714176f612323ca13746a2ded204031a6ba528adee788694ef757
   faraday-net_http (3.5.0) sha256=2e7094c34e38754ee048cc3df47376f8657005d9375f8473bce1c3b526a22e36
