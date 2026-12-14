@@ -1,0 +1,8 @@
+<% if messages.empty? %>
+  <div id="chat-empty" class="text-center text-sm text-body-muted py-12">
+    Say something to get started.
+  </div>
+<% else %>
+  <%= render partial: "chats/message", collection: messages, as: :message %>
+<% end %>
+<%= render "chats/thinking" if local_assigns[:thinking] %>

@@ -23,6 +23,11 @@ class ChatsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_session_path
   end
 
+  test "GET /chat/messages redirects when not signed in" do
+    get chat_messages_path
+    assert_redirected_to new_session_path
+  end
+
   test "DELETE /chat redirects when not signed in" do
     delete destroy_chat_path
     assert_redirected_to new_session_path
@@ -78,6 +83,106 @@ class ChatsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@user)
     get chat_path
     assert_select "turbo-cable-stream-source"
+  end
+
+  test "GET /chat resumes the user's newest chat when the session has lost track of it" do
+    sign_in_as(@user)
+    chats(:empty_chat).update!(user: @user)
+    newest = chats(:chat_with_messages)
+    newest.update!(user: @user)
+
+    assert_no_difference "Chat.count" do
+      get chat_path
+    end
+    assert_equal newest.id, session[:chat_id]
+    assert_match "Hi! How can I help?", response.body
+  end
+
+  test "GET /chat never resumes another user's chat" do
+    sign_in_as(@user)
+    chats(:chat_with_messages).update!(user: users(:two))
+
+    get chat_path(chat_id: chats(:chat_with_messages).id)
+
+    assert_not_equal chats(:chat_with_messages).id, session[:chat_id]
+    assert_no_match "Hi! How can I help?", response.body
+  end
+
+  test "GET /chat shows the conversation, not system prompts, tool results or tool-only turns" do
+    sign_in_as(@user)
+    chat = chats(:chat_with_messages)
+    chat.update!(user: @user)
+    chat.messages.create!(role: "system", content: "SYSTEM PROMPT TEXT")
+    tool_turn = chat.messages.create!(role: "assistant", content: "")
+    call = tool_turn.ruby_llm_tool_calls.create!(tool_call_id: "toolu_1", name: "list_planned_posts", arguments: {})
+    call.update!(result: chat.messages.create!(role: "tool", content: "TOOL RESULT PAYLOAD"))
+
+    get chat_path(chat_id: chat.id)
+
+    assert_select "#chat-messages > div", 2
+    assert_no_match "SYSTEM PROMPT TEXT", response.body
+    assert_no_match "TOOL RESULT PAYLOAD", response.body
+  end
+
+  test "GET /chat forms all name the chat the page shows" do
+    sign_in_as(@user)
+    get chat_path
+    chat_id = session[:chat_id].to_s
+
+    assert_select "#chat-form input[name=chat_id][value=?]", chat_id
+    assert_select "form[action=?] input[name=chat_id][value=?]", destroy_chat_path, chat_id
+    assert_select "form[action=?] input[name=chat_id][value=?]", chat_model_path, chat_id
+    assert_select "[data-chat-sync-url-value=?]", chat_messages_path(chat_id: chat_id)
+  end
+
+  # ---------------------------------------------------------------------------
+  # GET /chat/messages — resync after missed broadcasts
+  # ---------------------------------------------------------------------------
+
+  test "GET /chat/messages returns the current log as a turbo stream update" do
+    sign_in_as(@user)
+    chat = chats(:chat_with_messages)
+    chat.update!(user: @user)
+
+    get chat_messages_path(chat_id: chat.id), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_response :success
+    assert_match %r{<turbo-stream action="update" target="chat-messages">}, response.body
+    assert_match "Hello there", response.body
+    assert_match "Hi! How can I help?", response.body
+    assert_no_match %r{id="thinking"}, response.body
+  end
+
+  test "GET /chat/messages keeps the thinking indicator while a reply is still owed" do
+    sign_in_as(@user)
+    chat = chats(:chat_with_messages)
+    chat.update!(user: @user)
+    chat.messages.create!(role: "user", content: "One more thing")
+
+    get chat_messages_path(chat_id: chat.id, thinking: 1), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_match %r{id="thinking"}, response.body
+  end
+
+  test "GET /chat/messages drops the thinking indicator once the reply has landed" do
+    sign_in_as(@user)
+    chat = chats(:chat_with_messages)
+    chat.update!(user: @user)
+
+    get chat_messages_path(chat_id: chat.id, thinking: 1), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_no_match %r{id="thinking"}, response.body
+  end
+
+  test "GET /chat/messages reloads the page when the chat it shows is gone" do
+    sign_in_as(@user)
+    get chat_path
+    gone = session[:chat_id]
+    delete destroy_chat_path, params: { chat_id: gone }
+
+    get chat_messages_path(chat_id: gone), headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_match %r{<turbo-stream action="refresh"}, response.body
   end
 
   # ---------------------------------------------------------------------------
@@ -141,6 +246,63 @@ class ChatsControllerTest < ActionDispatch::IntegrationTest
   # ---------------------------------------------------------------------------
   # POST /chat/messages — context rollover
   # ---------------------------------------------------------------------------
+
+  test "create_message posts into the chat the page shows, not the one the session last saw" do
+    sign_in_as(@user)
+    shown = chats(:chat_with_messages)
+    shown.update!(user: @user)
+    other = chats(:empty_chat)
+    other.update!(user: @user)
+    get chat_path(chat_id: other.id)
+
+    assert_difference -> { shown.messages.where(role: "user").count }, 1 do
+      post chat_messages_path, params: { content: "from the first tab", chat_id: shown.id },
+                               headers: { "Accept" => "text/vnd.turbo-stream.html" }
+    end
+    assert_equal 0, other.messages.where(role: "user").count
+    assert_equal shown.id, session[:chat_id]
+    assert_response :success
+  end
+
+  test "create_message never posts into another user's chat" do
+    sign_in_as(@user)
+    theirs = chats(:chat_with_messages)
+    theirs.update!(user: users(:two))
+
+    assert_no_difference -> { theirs.messages.count } do
+      post chat_messages_path, params: { content: "hello?", chat_id: theirs.id }
+    end
+  end
+
+  test "create_message reloads the page when the chat it shows was cleared elsewhere" do
+    sign_in_as(@user)
+    get chat_path
+    gone = session[:chat_id]
+    delete destroy_chat_path, params: { chat_id: gone }
+
+    post chat_messages_path, params: { content: "still there?", chat_id: gone },
+                             headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_redirected_to chat_path
+    assert_response :see_other
+    assert_equal "still there?", Chat.find(session[:chat_id]).messages.where(role: "user").last.content
+  end
+
+  # The page stays subscribed to the old chat's stream, so the turbo_stream response used
+  # to leave the message, the thinking indicator and the reply all invisible.
+  test "create_message reloads the page when the context rolls over to a new chat" do
+    sign_in_as(@user)
+    get chat_path
+    chat_id = session[:chat_id]
+    record_context(Chat.find(chat_id), input_tokens: ChatsController::MAX_CONTEXT_TOKENS)
+
+    post chat_messages_path, params: { content: "keep going", chat_id: chat_id },
+                             headers: { "Accept" => "text/vnd.turbo-stream.html" }
+
+    assert_redirected_to chat_path
+    assert_response :see_other
+    assert_equal "keep going", Chat.find(session[:chat_id]).messages.where(role: "user").last.content
+  end
 
   test "create_message rolls to a new chat once the context grows too large" do
     sign_in_as(@user)
@@ -292,16 +454,17 @@ class ChatsControllerTest < ActionDispatch::IntegrationTest
   # DELETE /chat
   # ---------------------------------------------------------------------------
 
-  test "destroy deletes the current chat and clears the session entry" do
+  test "destroy deletes the current chat and starts a fresh one in the session" do
     sign_in_as(@user)
     get chat_path
     chat_id = session[:chat_id]
 
-    assert_difference "Chat.count", -1 do
-      delete destroy_chat_path
-    end
+    delete destroy_chat_path
+
     assert_nil Chat.find_by(id: chat_id)
-    assert_nil session[:chat_id]
+    fresh = Chat.find(session[:chat_id])
+    assert_equal @user, fresh.user
+    assert_empty fresh.messages.where(role: %w[user assistant])
     assert_redirected_to chat_path
     assert_match(/cleared/i, flash[:notice])
   end
@@ -313,9 +476,23 @@ class ChatsControllerTest < ActionDispatch::IntegrationTest
     message_count = chat.messages.count
     chat.messages.create!(role: "user", content: "to be removed")
 
-    assert_difference "Message.count", -(message_count + 1) do
+    assert_difference -> { Message.where(chat_id: chat.id).count }, -(message_count + 1) do
       delete destroy_chat_path
     end
+  end
+
+  test "destroy clears the chat the page shows, even if the session moved on" do
+    sign_in_as(@user)
+    shown = chats(:chat_with_messages)
+    shown.update!(user: @user)
+    other = chats(:empty_chat)
+    other.update!(user: @user)
+    get chat_path(chat_id: other.id)
+
+    delete destroy_chat_path, params: { chat_id: shown.id }
+
+    assert_nil Chat.find_by(id: shown.id)
+    assert Chat.exists?(other.id)
   end
 
   test "destroy followed by GET /chat starts a fresh chat" do

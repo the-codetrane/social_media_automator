@@ -32,6 +32,14 @@ class Message < ApplicationRecord
                         target: "chat-messages",
                         partial: "chats/message",
                         locals: { message: self }
+    # Text that comes with tool calls is a preamble: the agent is still working, so put the
+    # indicator back under it. RubyLLM saves the calls in the same transaction as the
+    # content, so they exist by the time this runs.
+    broadcast_thinking if ruby_llm_tool_calls.exists?
+  end
+
+  def broadcast_thinking
+    broadcast_append_to stream_name, target: "chat-messages", partial: "chats/thinking"
   end
 
   def stream_name
