@@ -8,7 +8,7 @@ class NotifyUserJob < ApplicationJob
 
   # @param user_id [Integer]
   def perform(user_id, title:, body:, url: "/")
-    return if Rails.application.credentials.dig(:vapid, :public_key).blank?
+    return if Rails.application.credentials.vapid.blank?
 
     PushSubscription.where(user_id: user_id).find_each do |subscription|
       WebPushJob.perform_later(subscription.id, title: title, body: body, url: url)

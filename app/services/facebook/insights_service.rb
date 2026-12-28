@@ -184,18 +184,27 @@ module Facebook
     # post_reactions_by_type_total arrives as a hash keyed by reaction name;
     # it is spread into the per-reaction keys the views already read, so the
     # charts work whichever form Meta is serving.
+    #
+    # Both forms can come back in one response. Merging the spread under the
+    # directly reported metrics makes the per-type numbers win, rather than
+    # leaving it to the order Meta happened to list them in.
     def parse_metrics(data)
-      data.each_with_object({}) do |metric, hash|
+      direct    = {}
+      from_hash = {}
+
+      data.each do |metric|
         value = metric.dig("values", 0, "value") ||
                 metric.dig("total_value", "value") ||
                 0
 
         if metric["name"] == "post_reactions_by_type_total" && value.is_a?(Hash)
-          value.each { |reaction, count| hash["post_reactions_#{reaction}_total"] ||= count }
+          value.each { |reaction, count| from_hash["post_reactions_#{reaction}_total"] = count }
         else
-          hash[metric["name"]] = value
+          direct[metric["name"]] = value
         end
       end
+
+      from_hash.merge(direct)
     end
   end
 end

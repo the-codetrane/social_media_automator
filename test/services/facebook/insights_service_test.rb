@@ -90,11 +90,28 @@ module Facebook
     # Meta can return reactions as one hash instead of per-reaction metrics;
     # the views read the per-reaction keys either way.
     test "spreads post_reactions_by_type_total into per-reaction keys" do
-      client = FakeClient.new(values: { "post_reactions_by_type_total" => { "like" => 12, "love" => 3 } })
+      client = FakeClient.new(
+        retired: Facebook::InsightsService::REACTION_KEYS,
+        values: { "post_reactions_by_type_total" => { "like" => 12, "love" => 3 } }
+      )
 
       result = with_client(client) { @service.fetch(@post) }
 
       assert_equal 12, result[:metrics]["post_reactions_like_total"]
+      assert_equal 3,  result[:metrics]["post_reactions_love_total"]
+    end
+
+    # When Meta serves both forms the per-type metric is canonical, whichever
+    # order the two arrive in.
+    test "a per-reaction metric wins over the same reaction in the hash" do
+      client = FakeClient.new(values: {
+        "post_reactions_by_type_total" => { "like" => 12, "love" => 3 },
+        "post_reactions_like_total"    => 99
+      })
+
+      result = with_client(client) { @service.fetch(@post) }
+
+      assert_equal 99, result[:metrics]["post_reactions_like_total"]
       assert_equal 3,  result[:metrics]["post_reactions_love_total"]
     end
 
