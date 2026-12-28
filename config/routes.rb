@@ -80,9 +80,15 @@ Rails.application.routes.draw do
   # Can be used by load balancers and uptime monitors to verify that the app is live.
   get "up" => "rails/health#show", as: :rails_health_check
 
-  # Render dynamic PWA files from app/views/pwa/* (remember to link manifest in application.html.erb)
-  # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
-  # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
+  # PWA files from app/views/pwa/*. The manifest and service worker have to be
+  # reachable without a session: iOS fetches them before the user signs in, and
+  # a redirect to the login page would register a service worker that is an
+  # HTML document.
+  get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
+  get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
+
+  # Web Push endpoint registration (one row per browser, per user).
+  resources :push_subscriptions, only: %i[create destroy], param: :endpoint
 
   # API endpoints
   namespace :api do

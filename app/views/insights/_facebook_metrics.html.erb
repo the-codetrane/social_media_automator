@@ -8,25 +8,18 @@
   end
 
   total_reactions = reaction_data.values.sum
-
-  impressions_data = {
-    "Organic" => metrics.fetch("post_impressions_organic", 0).to_i,
-    "Paid"    => metrics.fetch("post_impressions_paid", 0).to_i
-  }
 %>
 
-<%# Top stat cards %>
+<%# Top stat cards. Meta retires metrics across every API version at once, so
+    the service only returns the names it still serves — whatever is missing
+    simply drops out of the row rather than blanking the page. %>
 <%
-  headline = [
-    ["post_impressions_unique", "Reach"],
-    ["post_impressions",        "Total Impressions"],
-    ["post_clicks",             "Post Clicks"]
-  ].select { |key, _| metrics.key?(key) }
+  headline = Facebook::InsightsService::HEADLINE_KEYS.select { |key| metrics.key?(key) }
 %>
 <% if headline.any? %>
   <%= ui_stats columns: 4, label: "Headline metrics", class: "mb-6" do |stats| %>
-    <% headline.each do |key, fallback_label| %>
-      <% stats.with_stat label: Facebook::InsightsService::METRIC_LABELS.fetch(key, fallback_label),
+    <% headline.each do |key| %>
+      <% stats.with_stat label: Facebook::InsightsService::METRIC_LABELS.fetch(key, key.humanize),
                          value: number_with_delimiter(metrics[key].to_i) %>
     <% end %>
   <% end %>
@@ -46,17 +39,6 @@
             plugins: { legend: { display: false } },
             scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
           } %>
-  <% end %>
-<% end %>
-
-<%# Impressions breakdown: organic vs paid %>
-<% if impressions_data.values.sum > 0 %>
-  <%= ui_card class: "mb-6" do %>
-    <h2 class="text-sm font-semibold text-body-muted mb-4">Impressions Breakdown</h2>
-    <%= ui_stats columns: 2, label: "Impressions breakdown" do |stats| %>
-      <% stats.with_stat label: "Organic", value: number_with_delimiter(impressions_data["Organic"]) %>
-      <% stats.with_stat label: "Paid", value: number_with_delimiter(impressions_data["Paid"]) %>
-    <% end %>
   <% end %>
 <% end %>
 

@@ -1,0 +1,33 @@
+<% vapid_key = Rails.application.credentials.dig(:vapid, :public_key) %>
+<% if vapid_key.present? && authenticated? %>
+  <div data-controller="push-notifications"
+       data-push-notifications-vapid-public-key-value="<%= vapid_key %>">
+    <div data-push-notifications-target="prompt" hidden
+         class="fixed bottom-5 left-4 right-4 z-50 mx-auto max-w-sm rounded-xl border border-border bg-surface p-4 shadow-lg">
+      <p class="font-semibold text-body">Get asset alerts</p>
+      <p class="mt-1 text-xs text-body-muted">
+        A notification when a platform is running low on media to post.
+      </p>
+      <div class="mt-3 flex items-center gap-3">
+        <%= ui_button "Enable notifications", variant: :primary, size: :sm,
+              data: { action: "click->push-notifications#subscribe" } %>
+        <button type="button" data-action="click->push-notifications#dismiss"
+                class="text-xs text-body-muted hover:text-body transition">
+          Not now
+        </button>
+      </div>
+    </div>
+
+    <div data-push-notifications-target="iosHint" hidden
+         class="fixed bottom-5 left-4 right-4 z-50 mx-auto max-w-sm rounded-xl border border-border bg-surface p-4 shadow-lg">
+      <p class="font-semibold text-body">Enable notifications on iPhone</p>
+      <p class="mt-1 text-xs text-body-muted">
+        Tap <strong>Share</strong> &rsaquo; <strong>Add to Home Screen</strong>, then open it from there to subscribe.
+      </p>
+      <button type="button" data-action="click->push-notifications#dismiss"
+              class="mt-3 text-xs text-body-muted hover:text-body transition">
+        Dismiss
+      </button>
+    </div>
+  </div>
+<% end %>

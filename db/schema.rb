@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_03_160000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_28_170000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -141,6 +141,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_03_160000) do
     t.index [ "social_template_id" ], name: "index_planned_posts_on_social_template_id"
     t.index [ "status" ], name: "index_planned_posts_on_status"
     t.index [ "user_id" ], name: "index_planned_posts_on_user_id"
+  end
+
+  create_table "push_subscriptions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "endpoint", null: false
+    t.string "p256dh_key", null: false
+    t.string "auth_key", null: false
+    t.string "user_agent"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index [ "endpoint" ], name: "index_push_subscriptions_on_endpoint", unique: true
+    t.index [ "user_id" ], name: "index_push_subscriptions_on_user_id"
   end
 
   create_table "ruby_llm_batches", force: :cascade do |t|
@@ -284,6 +296,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_03_160000) do
   add_foreign_key "planned_posts", "media_assets"
   add_foreign_key "planned_posts", "social_templates"
   add_foreign_key "planned_posts", "users"
+  add_foreign_key "push_subscriptions", "users"
   add_foreign_key "sessions", "users"
   add_foreign_key "social_templates", "users"
 end
