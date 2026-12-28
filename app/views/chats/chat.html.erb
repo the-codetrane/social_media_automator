@@ -1,7 +1,5 @@
 <% content_for :title, "Chat" %>
 
-<%= turbo_stream_from "chat_#{@chat.id}" %>
-
 <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
 
   <%# Main chat column %>
@@ -10,6 +8,7 @@
       <% header.with_actions do %>
         <%= form_with url: destroy_chat_path, method: :delete,
               data: { turbo_confirm: "Clear this conversation and start fresh?" } do %>
+          <%= hidden_field_tag :chat_id, @chat.id, id: nil %>
           <%= ui_button "Clear", type: :submit, outline: true, variant: :danger, size: :sm %>
         <% end %>
       <% end %>
@@ -18,18 +17,15 @@
     <% end %>
 
     <div data-controller="chat"
+         data-chat-sync-url-value="<%= chat_messages_path(chat_id: @chat.id) %>"
+         data-action="turbo:submit-start->chat#pin"
          class="bg-surface rounded-xl shadow-sm border border-border flex flex-col"
          style="height: 65dvh; min-height: 380px;">
+      <%= turbo_stream_from "chat_#{@chat.id}", data: { chat_target: "stream" } %>
       <div id="chat-messages"
            data-chat-target="log"
            class="flex-1 overflow-y-auto px-4 sm:px-5 py-5 space-y-3">
-        <% if @messages.empty? %>
-          <div id="chat-empty" class="text-center text-sm text-body-muted py-12">
-            Say something to get started.
-          </div>
-        <% else %>
-          <%= render partial: "chats/message", collection: @messages, as: :message %>
-        <% end %>
+        <%= render "chats/log", messages: @messages %>
       </div>
 
       <div class="border-t border-border px-3 sm:px-4 py-3 bg-surface-subtle rounded-b-xl">
@@ -61,7 +57,7 @@
           <% available_models.each do |m| %>
             <% selected = current_model_id == m[:id] %>
             <%= button_to chat_model_path,
-                  params: { model_id: m[:id] },
+                  params: { model_id: m[:id], chat_id: @chat.id },
                   method: :post,
                   class: "w-full text-left p-4 transition-colors #{selected ? 'bg-primary-subtle' : 'bg-surface hover:bg-surface-subtle'}" do %>
               <div class="flex items-center justify-between mb-0.5">

@@ -68,6 +68,7 @@ Rails.application.routes.draw do
   # LLM chat
   get    "chat",          to: "chats#chat",           as: :chat
   post   "chat/messages", to: "chats#create_message", as: :chat_messages
+  get    "chat/messages", to: "chats#messages"
   post   "chat/model",    to: "chats#select_model",   as: :chat_model
   delete "chat",          to: "chats#destroy",        as: :destroy_chat
 

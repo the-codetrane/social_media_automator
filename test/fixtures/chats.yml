@@ -1,11 +1,11 @@
 empty_chat:
   id: <%= ActiveRecord::FixtureSet.identify(:empty_chat) %>
-  ruby_llm_model_id: <%= ActiveRecord::FixtureSet.identify(:sonar_pro) %>
+  ruby_llm_model_id: <%= ActiveRecord::FixtureSet.identify(:claude_sonnet_5) %>
   created_at: <%= Time.current %>
   updated_at: <%= Time.current %>
 
 chat_with_messages:
   id: <%= ActiveRecord::FixtureSet.identify(:chat_with_messages) %>
-  ruby_llm_model_id: <%= ActiveRecord::FixtureSet.identify(:sonar_pro) %>
+  ruby_llm_model_id: <%= ActiveRecord::FixtureSet.identify(:claude_sonnet_5) %>
   created_at: <%= Time.current %>
   updated_at: <%= Time.current %>

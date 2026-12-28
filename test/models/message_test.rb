@@ -75,6 +75,29 @@ class MessageTest < ActiveSupport::TestCase
     assert_equal "chats/message", append.last[:partial]
   end
 
+  test "a turn that calls tools keeps the thinking indicator under it" do
+    message = @chat.messages.create!(role: "assistant", content: "")
+
+    events = capture_broadcasts do
+      Message.transaction do
+        message.update!(content: "Let me look that up.")
+        message.ruby_llm_tool_calls.create!(tool_call_id: "toolu_1", name: "list_planned_posts", arguments: {})
+      end
+    end
+
+    appends = events.select { |type, _, _| type == :append }.map { |_, _, kw| kw[:partial] }
+    assert_equal [ "chats/message", "chats/thinking" ], appends
+  end
+
+  test "a final reply leaves the thinking indicator removed" do
+    message = @chat.messages.create!(role: "assistant", content: "")
+
+    events = capture_broadcasts { message.update!(content: "Done.") }
+
+    appends = events.select { |type, _, _| type == :append }.map { |_, _, kw| kw[:partial] }
+    assert_equal [ "chats/message" ], appends
+  end
+
   test "touching an assistant message without a content change does not broadcast" do
     message = @chat.messages.create!(role: "assistant", content: "Hello")
 

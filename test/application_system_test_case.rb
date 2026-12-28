@@ -1,4 +1,23 @@
 require "test_helper"
+require "capybara/selenium/driver"
+require "capybara/selenium/driver_specializations/chrome_driver"
+
+# Capybara 3.40 ends every reset by clearing data for the origin "*", which Chrome 158 rejects as
+# not a URL, so every system test errors after it runs. Clear cookies everywhere and storage for
+# the app's own origin instead, the only origin the tests visit. Drop this once Capybara fixes it.
+module ChromeResetWithoutWildcardOrigin
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+    super("Network.clearBrowserCookies")
+    origin = Capybara.current_session.server&.base_url
+    super(cmd, params.merge(origin:)) if origin
+  end
+end
+
+Capybara::Selenium::Driver::ChromeDriver.prepend(ChromeResetWithoutWildcardOrigin)
 
 class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   # Library components name icon-only buttons and fields with aria-label (the account
