@@ -104,10 +104,15 @@ module Facebook
     # When Meta serves both forms the per-type metric is canonical, whichever
     # order the two arrive in.
     test "a per-reaction metric wins over the same reaction in the hash" do
-      client = FakeClient.new(values: {
-        "post_reactions_by_type_total" => { "like" => 12, "love" => 3 },
-        "post_reactions_like_total"    => 99
-      })
+      # Only "like" is still served per type; the hash is the sole source for
+      # "love", so this pins both halves of the rule at once.
+      client = FakeClient.new(
+        retired: Facebook::InsightsService::REACTION_KEYS - [ "post_reactions_like_total" ],
+        values: {
+          "post_reactions_by_type_total" => { "like" => 12, "love" => 3 },
+          "post_reactions_like_total"    => 99
+        }
+      )
 
       result = with_client(client) { @service.fetch(@post) }
 
