@@ -86,6 +86,9 @@ gem "exifr", "~> 1.3"
 # Pagination
 gem "pagy", "~> 43.8"
 
+# Web Push notifications (VAPID) [https://github.com/pushpad/web-push]
+gem "web-push"
+
 group :development, :test do
   # See https://guides.rubyonrails.org/debugging_rails_applications.html#debugging-with-the-debug-gem
   gem "debug", platforms: %i[ mri windows ], require: "debug/prelude"

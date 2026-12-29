@@ -57,6 +57,11 @@ class PublishFacebookPostJob < ApplicationJob
     post_id   = publisher.publish(planned_post)
 
     VerifyPublishedPostJob.set(wait: 2.minutes).perform_later(planned_post_id)
+
+    # Reach and saves keep climbing for days, so read the metrics twice: once
+    # the post has had a full day, and again after a week.
+    CollectInsightsJob.set(wait: 24.hours).perform_later(planned_post_id)
+    CollectInsightsJob.set(wait: 7.days).perform_later(planned_post_id)
     Rails.logger.info("[PublishFacebookPostJob] Published PlannedPost##{planned_post_id} → post_id=#{post_id}")
   end
 end
