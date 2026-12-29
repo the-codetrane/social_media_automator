@@ -1,0 +1,19 @@
+admin_laptop:
+  id: <%= ActiveRecord::FixtureSet.identify(:admin_laptop) %>
+  user: admin
+  endpoint: "https://fcm.googleapis.com/fcm/send/admin-laptop-endpoint"
+  p256dh_key: "BJ2test_p256dh_key_for_admin_laptop"
+  auth_key: "auth_key_admin_laptop"
+  user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0"
+  created_at: <%= Time.current %>
+  updated_at: <%= Time.current %>
+
+admin_phone:
+  id: <%= ActiveRecord::FixtureSet.identify(:admin_phone) %>
+  user: admin
+  endpoint: "https://web.push.apple.com/admin-phone-endpoint"
+  p256dh_key: "BJ2test_p256dh_key_for_admin_phone"
+  auth_key: "auth_key_admin_phone"
+  user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Safari/605.1.15"
+  created_at: <%= Time.current %>
+  updated_at: <%= Time.current %>
