@@ -366,6 +366,19 @@ class PlannedPostsControllerTest < ActionDispatch::IntegrationTest
     assert_match "TikTok", flash[:notice]
   end
 
+  test "show offers the caption to copy once a tiktok draft is sent" do
+    sign_in_as(@user)
+    tiktok_post = planned_posts(:tiktok_draft_post)
+    get planned_post_path(tiktok_post)
+    assert_select "[data-controller=copy]", count: 0
+
+    tiktok_post.update!(status: :published, published_at: 1.minute.ago, external_post_id: "v_inbox_001",
+                        platform_payload: { "publish_status" => "SEND_TO_USER_INBOX" })
+    get planned_post_path(tiktok_post)
+    assert_equal "New track, live from the studio\n\n#blues #livemusic",
+                 css_select("[data-controller=copy]").first["data-copy-text-value"]
+  end
+
   test "show hides the re-verify button for platforms with no verifier" do
     sign_in_as(@user)
     tiktok_post = planned_posts(:tiktok_draft_post)

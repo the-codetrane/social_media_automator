@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
-# Publishes a single PlannedPost to TikTok in the background.
+# Sends a single PlannedPost to TikTok as a draft in the background, then
+# notifies its owner to finish it in the TikTok app.
 #
 # Enqueue it like this:
 #   PublishTikTokPostJob.perform_later(planned_post.id)
@@ -52,13 +53,20 @@ class PublishTikTokPostJob < ApplicationJob
       return
     end
 
-    unless planned_post.scheduled? || planned_post.draft?
+    # Failed posts are allowed: the publisher marks a post failed before raising,
+    # so a retry finds it that way, as does pressing the button again.
+    unless planned_post.scheduled? || planned_post.draft? || planned_post.failed?
       Rails.logger.warn("[PublishTikTokPostJob] PlannedPost##{planned_post_id} has status '#{planned_post.status}', skipping.")
       return
     end
 
     publisher  = TikTok::VideoPublisher.new(planned_post.user)
     publish_id = publisher.publish(planned_post)
-    Rails.logger.info("[PublishTikTokPostJob] Published PlannedPost##{planned_post_id} → publish_id=#{publish_id}")
+    Rails.logger.info("[PublishTikTokPostJob] Sent PlannedPost##{planned_post_id} as a draft → publish_id=#{publish_id}")
+
+    NotifyUserJob.perform_later(planned_post.user_id,
+      title: "TikTok draft ready",
+      body:  "Copy the caption, then finish and post it in the TikTok app.",
+      url:   Rails.application.routes.url_helpers.planned_post_path(planned_post))
   end
 end

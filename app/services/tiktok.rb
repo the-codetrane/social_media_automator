@@ -172,6 +172,7 @@ module TikTok
   RATE_LIMIT_CODES = %w[
     rate_limit_exceeded
     spam_risk_too_many_posts
+    spam_risk_too_many_pending_share
   ].freeze
 
   # Error codes that mean the stored credentials are no longer usable.

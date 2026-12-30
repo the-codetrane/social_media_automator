@@ -19,9 +19,9 @@ module TikTok
     TOKEN_URL  = "https://open.tiktokapis.com/v2/oauth/token/"
     REVOKE_URL = "https://open.tiktokapis.com/v2/oauth/revoke/"
 
-    # video.publish is required by every Content Posting API endpoint,
-    # including creator_info/query.
-    SCOPES = %w[user.info.basic video.publish].freeze
+    # video.upload sends drafts; video.publish is only needed for the
+    # creator_info/query call that labels the connection with its @username.
+    SCOPES = %w[user.info.basic video.publish video.upload].freeze
 
     # @param user [User]
     # @param mode [String] "production" or "sandbox"; defaults to the active mode

@@ -38,6 +38,25 @@ class PublishTikTokPostJobTest < ActiveSupport::TestCase
     assert_mock mock_publisher
   end
 
+  test "perform notifies the owner that the draft is waiting" do
+    publisher = Object.new
+    publisher.define_singleton_method(:publish) { |_| "v_inbox_001" }
+
+    TikTok::VideoPublisher.stub(:new, publisher) do
+      assert_enqueued_with(job: NotifyUserJob) { PublishTikTokPostJob.perform_now(@post.id) }
+    end
+  end
+
+  test "perform sends a post that failed before" do
+    @post.mark_failed!("rejected")
+    mock_publisher = Minitest::Mock.new
+    mock_publisher.expect(:publish, "v_inbox_002", [ PlannedPost ])
+
+    TikTok::VideoPublisher.stub(:new, mock_publisher) { PublishTikTokPostJob.perform_now(@post.id) }
+
+    assert_mock mock_publisher
+  end
+
   test "perform enqueues on the default queue" do
     assert_enqueued_with(job: PublishTikTokPostJob, queue: "default") do
       PublishTikTokPostJob.perform_later(@post.id)

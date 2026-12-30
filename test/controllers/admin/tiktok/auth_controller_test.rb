@@ -25,14 +25,24 @@ class Admin::TikTok::AuthControllerTest < ActionDispatch::IntegrationTest
                  @controller.view_assigns["auth_url"]
   end
 
-  test "connect: @auth_url requests the video.publish scope and the admin callback" do
+  test "connect: @auth_url requests the draft upload scope and the admin callback" do
     sign_in_as users(:admin)
     with_tiktok_credentials { get admin_tiktok_connect_path }
 
     params = URI.decode_www_form(URI(@controller.view_assigns["auth_url"]).query).to_h
-    assert_equal "user.info.basic,video.publish", params["scope"]
+    assert_equal "user.info.basic,video.publish,video.upload", params["scope"]
     assert_equal admin_tiktok_callback_url, params["redirect_uri"]
     assert params["state"].present?
+  end
+
+  test "connect: warns when the connection cannot send drafts" do
+    sign_in_as users(:admin)
+    get admin_tiktok_connect_path
+    assert_no_match "can't send drafts yet", CGI.unescapeHTML(response.body)
+
+    users(:admin).update!(tiktok_scope: "user.info.basic,video.publish")
+    get admin_tiktok_connect_path
+    assert_match "can't send drafts yet", CGI.unescapeHTML(response.body)
   end
 
   test "connect: non-admin is redirected to root" do

@@ -45,7 +45,7 @@ module TikTok
         "refresh_token"      => "rft.new_refresh",
         "refresh_expires_in" => 31_536_000,
         "open_id"            => "open_id_abc",
-        "scope"              => "user.info.basic,video.publish",
+        "scope"              => "user.info.basic,video.publish,video.upload",
         "token_type"         => "Bearer"
       }.merge(overrides)
     end
@@ -59,7 +59,7 @@ module TikTok
       params = URI.decode_www_form(URI(url).query).to_h
 
       assert url.start_with?(TikTok::AuthService::AUTH_URL)
-      assert_equal "user.info.basic,video.publish", params["scope"]
+      assert_equal "user.info.basic,video.publish,video.upload", params["scope"]
       assert_equal "code",   params["response_type"]
       assert_equal "abc123", params["state"]
       assert_equal "https://example.com/admin/tiktok/callback", params["redirect_uri"]
@@ -88,7 +88,7 @@ module TikTok
         assert_equal "act.new_token",   @user.tiktok_access_token
         assert_equal "rft.new_refresh", @user.tiktok_refresh_token
         assert_equal "open_id_abc",     @user.tiktok_open_id
-        assert_equal "user.info.basic,video.publish", @user.tiktok_scope
+        assert_equal "user.info.basic,video.publish,video.upload", @user.tiktok_scope
         assert_equal 86_400.seconds.from_now,     @user.tiktok_token_expires_at
         assert_equal 31_536_000.seconds.from_now, @user.tiktok_refresh_expires_at
         assert @user.tiktok_connected?

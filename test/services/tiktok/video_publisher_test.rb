@@ -8,16 +8,6 @@ module TikTok
     # Setup
     # -------------------------------------------------------------------------
 
-    DEFAULT_CREATOR_INFO = {
-      "creator_username"            => "cainandco",
-      "creator_nickname"            => "Cain & Co.",
-      "privacy_level_options"       => %w[PUBLIC_TO_EVERYONE MUTUAL_FOLLOW_FRIENDS SELF_ONLY],
-      "comment_disabled"            => false,
-      "duet_disabled"               => false,
-      "stitch_disabled"             => false,
-      "max_video_post_duration_sec" => 600
-    }.freeze
-
     def setup
       @user        = users(:one)
       @publisher   = TikTok::VideoPublisher.new(@user)
@@ -73,23 +63,17 @@ module TikTok
       end
     end
 
-    # Wire up the publisher with a fake client, fake creator info and a fake
-    # download, then run the block.  Yields the FakeClient.
-    def with_stubs(creator: DEFAULT_CREATOR_INFO, publish_id: "v_pub_file~v2.001",
+    # Wire up the publisher with a fake client and a fake download, then run the block.  Yields the FakeClient.
+    def with_stubs(publish_id: "v_pub_file~v2.001",
                    upload_url: "https://upload.tiktokapis.com/upload/001",
-                   statuses: [ "PUBLISH_COMPLETE" ], post_ids: [ "7123456789" ],
+                   statuses: [ "SEND_TO_USER_INBOX" ], post_ids: [ "7123456789" ],
                    bytes: "fake video bytes", init_error: nil)
       client = FakeClient.new(publish_id:, upload_url:, statuses:, post_ids:, init_error:)
       @publisher.instance_variable_set(:@client, client)
 
-      info = Object.new
-      info.define_singleton_method(:query) { creator }
-
-      TikTok::CreatorInfoService.stub(:new, info) do
-        URI.stub(:open, ->(_url, _mode, &blk) { blk.call(StringIO.new(bytes)) }) do
-          @publisher.stub(:sleep, nil) do
-            yield client
-          end
+      URI.stub(:open, ->(_url, _mode, &blk) { blk.call(StringIO.new(bytes)) }) do
+        @publisher.stub(:sleep, nil) do
+          yield client
         end
       end
     end
@@ -123,9 +107,8 @@ module TikTok
       assert_equal "v_pub_file~v2.001", post.external_post_id
       assert_not_nil post.published_at
       assert_equal "v_pub_file~v2.001", post.platform_payload["tiktok_publish_id"]
-      assert_equal "7123456789",        post.platform_payload["tiktok_post_id"]
-      assert_equal "PUBLIC_TO_EVERYONE", post.platform_payload["privacy_level"]
-      assert_equal "PUBLISH_COMPLETE",   post.platform_payload["publish_status"]
+      assert_equal "SEND_TO_USER_INBOX", post.platform_payload["publish_status"]
+      assert post.tiktok_draft_sent?
     end
 
     test "publish sends a FILE_UPLOAD source_info matching the downloaded file" do
@@ -140,33 +123,15 @@ module TikTok
       assert_equal 1024, source[:video_size]
       assert_equal 1024, source[:chunk_size]
       assert_equal 1,    source[:total_chunk_count]
-    end
-
-    test "publish builds the title from the caption and hashtags" do
-      post = new_tiktok_post(caption: "Doors at 8", hashtags: "#blues #livemusic")
-
-      client = nil
-      with_stubs { |c| client = c; @publisher.publish(post) }
-
-      assert_equal "Doors at 8\n\n#blues #livemusic", client.init_body[:post_info][:title]
-    end
-
-    test "publish truncates a title longer than TikTok's limit" do
-      post = new_tiktok_post(caption: "a" * 3000, hashtags: nil)
-
-      client = nil
-      with_stubs { |c| client = c; @publisher.publish(post) }
-
-      assert_equal TikTok::VideoPublisher::MAX_TITLE_LENGTH, client.init_body[:post_info][:title].length
+      assert_equal [ :source_info ], client.init_body.keys, "the draft endpoint takes nothing but the video"
     end
 
     test "publish preserves existing platform_payload keys" do
-      post = new_tiktok_post(platform_payload: { "source" => "chat", "privacy_level" => "SELF_ONLY" })
+      post = new_tiktok_post(platform_payload: { "source" => "chat" })
 
       with_stubs { @publisher.publish(post) }
 
-      assert_equal "chat",      post.reload.platform_payload["source"]
-      assert_equal "SELF_ONLY", post.platform_payload["privacy_level"]
+      assert_equal "chat", post.reload.platform_payload["source"]
     end
 
     # -------------------------------------------------------------------------
@@ -184,16 +149,18 @@ module TikTok
       assert_equal({ chunk_size: size, total_chunk_count: 1 }, plan)
     end
 
-    test "chunk_plan splits a large file into 64MB chunks with the remainder on the last" do
-      size = 200 * 1024 * 1024
-      plan = @publisher.send(:chunk_plan, size)
+    test "chunk_plan splits everything over 64MB within TikTok's limits" do
+      mb = 1024 * 1024
+      [ 64 * mb + 1, 100 * mb, 128 * mb, 200 * mb + 7 ].each do |size|
+        plan  = @publisher.send(:chunk_plan, size)
+        chunk = plan[:chunk_size]
+        total = plan[:total_chunk_count]
 
-      assert_equal TikTok::VideoPublisher::MAX_CHUNK_SIZE, plan[:chunk_size]
-      assert_equal 3, plan[:total_chunk_count]
-
-      # The final chunk absorbs the remainder and must stay under TikTok's 128MB cap.
-      final_chunk = size - (plan[:total_chunk_count] - 1) * plan[:chunk_size]
-      assert_operator final_chunk, :<=, 128 * 1024 * 1024
+        assert_operator total, :>, 1, "#{size} bytes must be split"
+        assert_equal size / chunk, total, "TikTok requires the count to be size / chunk_size rounded down"
+        assert_includes (5 * mb)..(64 * mb), chunk
+        assert_operator size - (total - 1) * chunk, :<=, 128 * mb
+      end
     end
 
     test "chunk_plan rejects a file needing more than 1000 chunks" do
@@ -212,97 +179,106 @@ module TikTok
       client = nil
       with_stubs(bytes: "y" * size) { |c| client = c; @publisher.publish(post) }
 
-      assert_equal 2, client.chunks.size
+      assert_equal 3, client.chunks.size
       assert_equal 0, client.chunks.first[:first_byte]
       assert_equal size - 1, client.chunks.last[:last_byte]
       assert_equal size, client.chunks.sum { |c| c[:size] }
-      assert_equal client.chunks.first[:last_byte] + 1, client.chunks.last[:first_byte]
+      client.chunks.each_cons(2) { |a, b| assert_equal a[:last_byte] + 1, b[:first_byte] }
       assert client.chunks.all? { |c| c[:total_bytes] == size }
       assert client.chunks.all? { |c| c[:content_type] == "video/mp4" }
     end
 
     # -------------------------------------------------------------------------
-    # Creator info constraints
+    # Permission and duration
     # -------------------------------------------------------------------------
 
-    test "publish defaults to PUBLIC_TO_EVERYONE" do
+    test "publish asks to reconnect when the account never granted draft uploads" do
+      @user.update!(tiktok_scope: "user.info.basic,video.publish")
       post = new_tiktok_post
 
-      client = nil
-      with_stubs { |c| client = c; @publisher.publish(post) }
-
-      assert_equal "PUBLIC_TO_EVERYONE", client.init_body[:post_info][:privacy_level]
-    end
-
-    test "publish honours a privacy_level from platform_payload" do
-      post = new_tiktok_post(platform_payload: { "privacy_level" => "SELF_ONLY" })
-
-      client = nil
-      with_stubs { |c| client = c; @publisher.publish(post) }
-
-      assert_equal "SELF_ONLY", client.init_body[:post_info][:privacy_level]
-    end
-
-    test "publish raises PermanentError for a privacy level the creator cannot use" do
-      post    = new_tiktok_post(platform_payload: { "privacy_level" => "FOLLOWER_OF_CREATOR" })
-      creator = DEFAULT_CREATOR_INFO.merge("privacy_level_options" => %w[SELF_ONLY])
-
-      with_stubs(creator: creator) do
-        error = assert_raises(TikTok::PermanentError) { @publisher.publish(post) }
-        assert_match(/not available for this creator/, error.message)
+      with_stubs do |client|
+        assert_raises(TikTok::TokenExpiredError) { @publisher.publish(post) }
+        assert_nil client.init_body
       end
+      assert_match(/Reconnect it in Admin/, post.reload.failure_reason)
+    end
 
+    test "publish rejects a video over TikTok's 10 minute limit" do
+      @long_asset.update!(duration_seconds: 601)
+      post = new_tiktok_post(asset: @long_asset)
+
+      with_stubs { assert_raises(TikTok::PermanentError) { @publisher.publish(post) } }
+      assert_match(/up to 600s/, post.reload.failure_reason)
+    end
+
+    test "publish explains the unposted drafts limit" do
+      post  = new_tiktok_post
+      error = TikTok.error_class_for("spam_risk_too_many_pending_share").new("nope", code: "spam_risk_too_many_pending_share")
+
+      with_stubs(init_error: error) { assert_raises(TikTok::RateLimitError) { @publisher.publish(post) } }
+      assert_match(/5 unposted drafts/, post.reload.failure_reason)
+    end
+
+    # Upload the post, then fail with the given error while waiting on TikTok.
+    def interrupt_after_upload(post, error)
+      with_stubs do
+        @publisher.stub(:wait_until_delivered!, ->(_) { raise error }) do
+          assert_raises(error.class) { @publisher.publish(post) }
+        end
+      end
       assert post.reload.failed?
     end
 
-    test "publish forces disable_comment when the creator has comments switched off" do
-      post    = new_tiktok_post
-      creator = DEFAULT_CREATOR_INFO.merge("comment_disabled" => true)
+    test "a retry after a TikTok outage also resumes the same upload" do
+      post = new_tiktok_post
+      interrupt_after_upload(post, TikTok::ApiError.new("HTTP 503"))
 
-      client = nil
-      with_stubs(creator: creator) { |c| client = c; @publisher.publish(post) }
-
-      assert_equal true, client.init_body[:post_info][:disable_comment]
+      with_stubs { |client| @publisher.publish(post); assert_empty client.chunks }
     end
 
-    test "publish forwards the interaction toggles from platform_payload" do
-      post = new_tiktok_post(platform_payload: {
-        "disable_duet" => true, "disable_stitch" => true, "is_aigc" => true,
-        "video_cover_timestamp_ms" => 1500
-      })
+    test "a retry sends the video again when TikTok rejected or lost the upload" do
+      post = new_tiktok_post
+      with_stubs(statuses: [ "FAILED" ]) { assert_raises(TikTok::ApiError) { @publisher.publish(post) } }
+      with_stubs { |client| @publisher.publish(post.reload); assert_equal 1, client.chunks.size }
 
-      client = nil
-      with_stubs { |c| client = c; @publisher.publish(post) }
-
-      info = client.init_body[:post_info]
-      assert_equal true,  info[:disable_duet]
-      assert_equal true,  info[:disable_stitch]
-      assert_equal false, info[:disable_comment]
-      assert_equal true,  info[:is_aigc]
-      assert_equal 1500,  info[:video_cover_timestamp_ms]
+      lost = new_tiktok_post
+      interrupt_after_upload(lost, TikTok::ApiError.new("gone", code: "invalid_publish_id"))
+      with_stubs { |client| @publisher.publish(lost); assert_equal 1, client.chunks.size }
     end
 
-    test "publish raises PermanentError when the video exceeds the creator's duration cap" do
-      post    = new_tiktok_post(asset: @long_asset)
-      creator = DEFAULT_CREATOR_INFO.merge("max_video_post_duration_sec" => 60)
+    test "a retry sends the new video when the asset was swapped" do
+      post = new_tiktok_post
+      interrupt_after_upload(post, TikTok::PublishTimeoutError.new("slow"))
+      post.update!(media_asset: @long_asset)
 
-      with_stubs(creator: creator) do
-        error = assert_raises(TikTok::PermanentError) { @publisher.publish(post) }
-        assert_match(/can only post videos up to 60s/, error.message)
+      with_stubs { |client| @publisher.publish(post); assert_equal 1, client.chunks.size }
+    end
+
+    test "a retry after a timeout resumes the same upload instead of sending it twice" do
+      post = new_tiktok_post
+      interrupt_after_upload(post, TikTok::PublishTimeoutError.new("slow"))
+
+      with_stubs do |client|
+        assert_equal "v_pub_file~v2.001", @publisher.publish(post)
+        assert_nil client.init_body
+        assert_empty client.chunks
       end
 
-      assert post.reload.failed?
+      post.reload
+      assert post.published?
+      assert_nil post.failure_reason
+      assert_nil post.platform_payload[TikTok::VideoPublisher::PENDING_KEY]
     end
 
     # -------------------------------------------------------------------------
     # Status polling
     # -------------------------------------------------------------------------
 
-    test "publish polls until the upload reaches PUBLISH_COMPLETE" do
+    test "publish polls until the draft reaches the inbox" do
       post = new_tiktok_post
 
       client = nil
-      with_stubs(statuses: %w[PROCESSING_UPLOAD PROCESSING_UPLOAD PUBLISH_COMPLETE]) do |c|
+      with_stubs(statuses: %w[PROCESSING_UPLOAD PROCESSING_UPLOAD SEND_TO_USER_INBOX]) do |c|
         client = c
         @publisher.publish(post)
       end
@@ -311,14 +287,13 @@ module TikTok
       assert post.reload.published?
     end
 
-    test "publish treats SEND_TO_USER_INBOX as a terminal success" do
+    test "publish accepts a draft the creator has already posted" do
       post = new_tiktok_post
 
-      with_stubs(statuses: [ "SEND_TO_USER_INBOX" ], post_ids: nil) { @publisher.publish(post) }
+      with_stubs(statuses: [ "PUBLISH_COMPLETE" ]) { @publisher.publish(post) }
 
       assert post.reload.published?
-      assert_equal "SEND_TO_USER_INBOX", post.platform_payload["publish_status"]
-      assert_nil post.platform_payload["tiktok_post_id"]
+      assert_not post.tiktok_draft_sent?
     end
 
     test "publish raises and fails the post when TikTok reports FAILED" do
@@ -332,7 +307,7 @@ module TikTok
       assert post.reload.failed?
     end
 
-    test "wait_until_published! raises PublishTimeoutError when processing never finishes" do
+    test "wait_until_delivered! raises PublishTimeoutError when processing never finishes" do
       client = FakeClient.new(publish_id: "v_pub_001", upload_url: "https://upload.example/1",
                               statuses: [ "PROCESSING_UPLOAD" ], post_ids: nil)
       @publisher.instance_variable_set(:@client, client)
@@ -341,7 +316,7 @@ module TikTok
       # Each poll's sleep advances the clock, so the deadline arrives without waiting.
       @publisher.stub(:sleep, ->(seconds) { travel_to Time.current + seconds }) do
         assert_raises(TikTok::PublishTimeoutError) do
-          @publisher.send(:wait_until_published!, "v_pub_001", timeout: 10)
+          @publisher.send(:wait_until_delivered!, "v_pub_001", timeout: 10)
         end
       end
 

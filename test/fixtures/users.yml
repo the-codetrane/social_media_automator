@@ -17,7 +17,7 @@ admin:
   tiktok_refresh_token: "rft.tiktok_test_refresh"
   tiktok_refresh_expires_at: <%= 300.days.from_now %>
   tiktok_username: "cainandco"
-  tiktok_scope: "user.info.basic,video.publish"
+  tiktok_scope: "user.info.basic,video.publish,video.upload"
   created_at: <%= Time.current %>
   updated_at: <%= Time.current %>
 
@@ -37,7 +37,7 @@ one:
   tiktok_refresh_token: "rft.tiktok_test_refresh_one"
   tiktok_refresh_expires_at: <%= 300.days.from_now %>
   tiktok_username: "cainandco"
-  tiktok_scope: "user.info.basic,video.publish"
+  tiktok_scope: "user.info.basic,video.publish,video.upload"
   created_at: <%= Time.current %>
   updated_at: <%= Time.current %>
 
