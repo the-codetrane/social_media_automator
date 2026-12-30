@@ -55,7 +55,9 @@ class PlannedPostsController < ApplicationController
     end
 
     job.perform_later(@planned_post.id)
-    redirect_to @planned_post, notice: "Publishing to #{platform_name} has been queued."
+    redirect_to @planned_post, notice: @planned_post.tiktok? ?
+      "Sending the draft to TikTok. It should reach your TikTok inbox in a few minutes." :
+      "Publishing to #{platform_name} has been queued."
   end
 
   def verify

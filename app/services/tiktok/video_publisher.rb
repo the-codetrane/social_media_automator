@@ -4,37 +4,32 @@ require "open-uri"
 require "tempfile"
 
 module TikTok
-  # Publishes a single video to TikTok via the Content Posting API using
-  # DIRECT_POST + FILE_UPLOAD.
+  # Sends a single video to the creator's TikTok inbox as a draft, via the
+  # Content Posting API's upload endpoint and FILE_UPLOAD.
+  #
+  # Drafts rather than direct posts because TikTok only lets audited apps post
+  # publicly, and does not audit tools built for one team's own accounts. The
+  # creator finishes and posts the draft in the TikTok app.
   #
   # The flow is:
-  #   1. GET the creator's capabilities  → privacy options, duration cap,
-  #      account-level comment/duet/stitch restrictions
-  #   2. Download the asset from its public URL to a local temp file
-  #   3. POST /v2/post/publish/video/init/ with post_info + source_info
+  #   1. Download the asset from its public URL to a local temp file
+  #   2. POST /v2/post/publish/inbox/video/init/ with source_info
   #      → returns publish_id and a signed upload_url
-  #   4. PUT the file to upload_url in sequential 5–64 MB chunks
-  #   5. Poll /v2/post/publish/status/fetch/ until PUBLISH_COMPLETE
+  #   3. PUT the file to upload_url in sequential 5–64 MB chunks
+  #   4. Poll /v2/post/publish/status/fetch/ until SEND_TO_USER_INBOX
+  #
+  # The endpoint accepts the video and nothing else: no caption, privacy level or
+  # interaction settings. Those are chosen in TikTok, so the planned post page
+  # offers the caption to copy.
   #
   # FILE_UPLOAD is used rather than PULL_FROM_URL because the latter requires
   # verifying ownership of the media host (DigitalOcean Spaces) with TikTok.
-  #
-  # Optional platform_payload keys:
-  #   "privacy_level"            – one of the creator's privacy_level_options
-  #                                (default: PUBLIC_TO_EVERYONE)
-  #   "disable_comment"          – true to switch off comments
-  #   "disable_duet"             – true to prevent Duets
-  #   "disable_stitch"           – true to prevent Stitches
-  #   "video_cover_timestamp_ms" – frame to use as the cover image
-  #   "brand_content_toggle"     – true for paid partnership disclosure
-  #   "brand_organic_toggle"     – true when promoting the creator's own business
-  #   "is_aigc"                  – true for AI-generated content
   #
   # Usage:
   #   publisher  = TikTok::VideoPublisher.new(user)
   #   publish_id = publisher.publish(planned_post)
   class VideoPublisher
-    INIT_ENDPOINT   = "post/publish/video/init/"
+    INIT_ENDPOINT   = "post/publish/inbox/video/init/"
     STATUS_ENDPOINT = "post/publish/status/fetch/"
 
     # How long to wait between status polling attempts.
@@ -43,27 +38,32 @@ module TikTok
     # of processing for a 4 GB upload, before moderation.
     POLL_TIMEOUT_SECONDS  = 600
 
-    # TikTok's chunking rules: every chunk is 5–64 MB except the last, which
-    # absorbs the remainder and may reach 128 MB.  A transfer is capped at
+    # TikTok's chunking rules: every chunk is at most 64 MB except the last, which
+    # absorbs the remainder and may be slightly larger.  A transfer is capped at
     # 1000 chunks.
-    MIN_CHUNK_SIZE  = 5 * 1024 * 1024
     MAX_CHUNK_SIZE  = 64 * 1024 * 1024
     MAX_CHUNK_COUNT = 1000
 
-    DEFAULT_PRIVACY_LEVEL = "PUBLIC_TO_EVERYONE"
-    DEFAULT_CONTENT_TYPE  = "video/mp4"
-    # TikTok counts the title in UTF-16 runes; 2200 is the documented ceiling.
-    MAX_TITLE_LENGTH      = 2200
+    # TikTok accepts nothing longer than 10 minutes. Some creators have a lower
+    # limit, which TikTok checks when the draft is posted.
+    MAX_DURATION_SECONDS = 600
+    DEFAULT_CONTENT_TYPE = "video/mp4"
+    UPLOAD_SCOPE         = "video.upload"
 
-    # Terminal states returned by the status endpoint.
+    # platform_payload key for an upload TikTok has but has not delivered yet.
+    PENDING_KEY = "tiktok_pending_upload"
+
+    TOO_MANY_DRAFTS         = "spam_risk_too_many_pending_share"
+    TOO_MANY_DRAFTS_MESSAGE = "TikTok allows 5 unposted drafts in 24 hours. Post or delete some in the TikTok app, then send this again."
+
+    # Terminal states returned by the status endpoint. A draft reaches
+    # PUBLISH_COMPLETE once the creator posts it.
     SUCCESS_STATUSES = %w[PUBLISH_COMPLETE SEND_TO_USER_INBOX].freeze
     FAILED_STATUS    = "FAILED"
 
-    # Boolean post_info flags forwarded straight from platform_payload.
-    OPTIONAL_FLAGS = %w[
-      brand_content_toggle
-      brand_organic_toggle
-      is_aigc
+    # Error codes that mean an upload is gone, so a retry has to send it again.
+    UPLOAD_LOST_CODES = [
+      FAILED_STATUS, "invalid_publish_id", "token_not_authorized_for_specified_publish_id"
     ].freeze
 
     # @param user [User] must have TikTok OAuth credentials stored
@@ -72,11 +72,10 @@ module TikTok
       @client = TikTok::ApiClient.new(user)
     end
 
-    # Publish the planned post's video to TikTok.
+    # Send the planned post's video to TikTok as a draft.
     #
     # @param planned_post [PlannedPost]
     # @return [String] the TikTok publish_id
-    # @raise [ArgumentError]              when the asset is not a video
     # @raise [TikTok::PermanentError]     on unrecoverable configuration errors
     # @raise [TikTok::RateLimitError]     when the posting quota is exhausted
     # @raise [TikTok::PublishTimeoutError] when processing does not finish in time
@@ -84,40 +83,34 @@ module TikTok
       asset   = planned_post.media_asset
       payload = planned_post.platform_payload.to_h
 
+      validate_upload_scope!
       validate_video_asset!(asset)
+      validate_duration!(asset)
 
-      creator = TikTok::CreatorInfoService.new(@user).query
-      privacy = resolve_privacy_level(payload, creator)
-      validate_duration!(asset, creator)
+      # A retry picks up the upload TikTok already has, instead of leaving a
+      # second copy in the creator's inbox.
+      publish_id = pending_publish_id(payload, asset)
+      unless publish_id
+        tempfile   = download(asset)
+        publish_id = upload(planned_post, asset, tempfile)
+      end
 
-      tempfile = download(asset)
-      size     = tempfile.size
-      plan     = chunk_plan(size)
-
-      init       = initialize_upload(planned_post, payload, creator, privacy, size, plan)
-      publish_id = init["publish_id"].presence ||
-        raise(TikTok::ApiError, "TikTok returned no publish_id: #{init.inspect}")
-      upload_url = init["upload_url"].presence ||
-        raise(TikTok::ApiError, "TikTok returned no upload_url: #{init.inspect}")
-
-      upload_chunks!(tempfile, upload_url, asset, size, plan)
-      status = wait_until_published!(publish_id)
+      status = wait_until_delivered!(publish_id)
 
       planned_post.update!(
         status:           :published,
         external_post_id: publish_id,
         published_at:     Time.current,
-        platform_payload: payload.merge(
+        platform_payload: payload.except(PENDING_KEY, "failure_reason", "failed_at").merge(
           "tiktok_publish_id" => publish_id,
-          "tiktok_post_id"    => public_post_id(status),
-          "privacy_level"     => privacy,
           "publish_status"    => status["status"]
-        ).compact
+        )
       )
 
       publish_id
     rescue TikTok::Error => e
-      planned_post.mark_failed!(e.message)
+      remember_upload(planned_post, UPLOAD_LOST_CODES.include?(e.code) ? nil : publish_id)
+      planned_post.mark_failed!(e.code == TOO_MANY_DRAFTS ? TOO_MANY_DRAFTS_MESSAGE : e.message)
       raise
     ensure
       tempfile&.close
@@ -148,29 +141,18 @@ module TikTok
       end
     end
 
-    # TikTok rejects the init call outright when the video is longer than the
-    # creator is allowed to post, so check locally where we can.
-    def validate_duration!(asset, creator)
-      max = creator["max_video_post_duration_sec"].to_i
-      return unless max.positive?
-      return if asset.duration_seconds.blank?
-      return if asset.duration_seconds <= max
+    # Accounts connected before drafts were supported never granted this scope.
+    def validate_upload_scope!
+      return if @user.tiktok_can_upload?
 
-      raise TikTok::PermanentError,
-            "MediaAsset #{asset.id} is #{asset.duration_seconds.round}s long but this " \
-            "creator can only post videos up to #{max}s."
+      raise TikTok::TokenExpiredError, "TikTok needs permission to receive drafts. Reconnect it in Admin, then send this again."
     end
 
-    # The submitted privacy_level must be one of the creator's own options.
-    def resolve_privacy_level(payload, creator)
-      requested = payload["privacy_level"].presence || DEFAULT_PRIVACY_LEVEL
-      options   = Array(creator["privacy_level_options"])
-
-      return requested if options.empty? || options.include?(requested)
+    def validate_duration!(asset)
+      return if asset.duration_seconds.blank? || asset.duration_seconds <= MAX_DURATION_SECONDS
 
       raise TikTok::PermanentError,
-            "Privacy level '#{requested}' is not available for this creator. " \
-            "Available options: #{options.join(', ')}."
+            "This video is #{asset.duration_seconds.round}s long, but TikTok only accepts videos up to #{MAX_DURATION_SECONDS}s."
     end
 
     # ------------------------------------------------------------------
@@ -179,19 +161,16 @@ module TikTok
 
     # Work out the chunk_size / total_chunk_count pair TikTok expects.
     #
-    # Files under the 5 MB minimum go up as a single whole-file chunk; anything
-    # larger is split into floor(size / chunk_size) chunks, with the final one
-    # absorbing the remainder.
+    # Files up to 64 MB go up whole. TikTok requires anything larger to be split,
+    # so it is divided evenly into as few chunks as fit under the maximum, with
+    # the final one absorbing the remainder of the division.
     #
     # @param size [Integer] file size in bytes
     # @return [Hash] { chunk_size:, total_chunk_count: }
     def chunk_plan(size)
       raise TikTok::UploadError, "Video file is empty" if size.to_i <= 0
 
-      return { chunk_size: size, total_chunk_count: 1 } if size <= MIN_CHUNK_SIZE
-
-      chunk_size = [ size, MAX_CHUNK_SIZE ].min
-      total      = size / chunk_size
+      total = size.ceildiv(MAX_CHUNK_SIZE)
 
       if total > MAX_CHUNK_COUNT
         raise TikTok::UploadError,
@@ -199,16 +178,30 @@ module TikTok
               "(TikTok allows at most #{MAX_CHUNK_COUNT})."
       end
 
-      { chunk_size: chunk_size, total_chunk_count: total }
+      { chunk_size: size / total, total_chunk_count: total }
     end
 
     # ------------------------------------------------------------------
     # TikTok API calls
     # ------------------------------------------------------------------
 
-    def initialize_upload(planned_post, payload, creator, privacy, size, plan)
+    # @return [String] the publish_id of the uploaded video
+    def upload(planned_post, asset, tempfile)
+      size = tempfile.size
+      plan = chunk_plan(size)
+      init = initialize_upload(planned_post, size, plan)
+
+      publish_id = init["publish_id"].presence ||
+        raise(TikTok::ApiError, "TikTok returned no publish_id: #{init.inspect}")
+      upload_url = init["upload_url"].presence ||
+        raise(TikTok::ApiError, "TikTok returned no upload_url: #{init.inspect}")
+
+      upload_chunks!(tempfile, upload_url, asset, size, plan)
+      publish_id
+    end
+
+    def initialize_upload(planned_post, size, plan)
       body = {
-        post_info:   build_post_info(planned_post, payload, creator, privacy),
         source_info: {
           source:            "FILE_UPLOAD",
           video_size:        size,
@@ -224,33 +217,6 @@ module TikTok
 
       result = @client.post(INIT_ENDPOINT, body)
       result["data"] || {}
-    end
-
-    def build_post_info(planned_post, payload, creator, privacy)
-      info = {
-        title:           build_title(planned_post),
-        privacy_level:   privacy,
-        # An account-level restriction wins over anything in platform_payload:
-        # TikTok rejects the post if we ask to allow what the creator disallows.
-        disable_comment: flag(payload, "disable_comment", forced_by: creator["comment_disabled"]),
-        disable_duet:    flag(payload, "disable_duet",    forced_by: creator["duet_disabled"]),
-        disable_stitch:  flag(payload, "disable_stitch",  forced_by: creator["stitch_disabled"])
-      }
-
-      if payload["video_cover_timestamp_ms"].present?
-        info[:video_cover_timestamp_ms] = payload["video_cover_timestamp_ms"].to_i
-      end
-
-      OPTIONAL_FLAGS.each do |key|
-        info[key.to_sym] = true if payload[key]
-      end
-
-      info
-    end
-
-    def flag(payload, key, forced_by:)
-      return true if forced_by
-      payload[key] ? true : false
     end
 
     def upload_chunks!(tempfile, upload_url, asset, size, plan)
@@ -287,7 +253,7 @@ module TikTok
     # terminal state or the timeout elapses.
     #
     # @return [Hash] the final status payload
-    def wait_until_published!(publish_id, timeout: POLL_TIMEOUT_SECONDS)
+    def wait_until_delivered!(publish_id, timeout: POLL_TIMEOUT_SECONDS)
       deadline = Time.current + timeout.seconds
 
       loop do
@@ -301,8 +267,10 @@ module TikTok
         end
 
         if status == FAILED_STATUS
-          raise TikTok::ApiError,
-                "TikTok publish #{publish_id} failed: #{data['fail_reason'] || 'unknown reason'}"
+          raise TikTok::ApiError.new(
+            "TikTok publish #{publish_id} failed: #{data['fail_reason'] || 'unknown reason'}",
+            code: FAILED_STATUS
+          )
         end
 
         Rails.logger.debug(
@@ -323,16 +291,19 @@ module TikTok
     # Helpers
     # ------------------------------------------------------------------
 
-    # NOTE: "publicaly_available_post_id" is TikTok's own spelling — do not
-    # "fix" it.  It is a list, and only appears once moderation has approved a
-    # publicly visible post, which can lag PUBLISH_COMPLETE by hours.
-    def public_post_id(status)
-      Array(status["publicaly_available_post_id"]).first
+    # Only for the same video: the post's asset may have been swapped since.
+    def pending_publish_id(payload, asset)
+      pending = payload[PENDING_KEY]
+      pending["publish_id"] if pending.is_a?(Hash) && pending["media_asset_id"] == asset.id
     end
 
-    def build_title(planned_post)
-      parts = [ planned_post.caption, planned_post.hashtags ].compact.reject(&:empty?)
-      parts.join("\n\n").truncate(MAX_TITLE_LENGTH, omission: "…")
+    # Assigns only; mark_failed! saves.
+    def remember_upload(planned_post, publish_id)
+      payload = planned_post.platform_payload.to_h.except(PENDING_KEY)
+      if publish_id
+        payload[PENDING_KEY] = { "publish_id" => publish_id, "media_asset_id" => planned_post.media_asset_id }
+      end
+      planned_post.platform_payload = payload
     end
 
     def download(asset)
