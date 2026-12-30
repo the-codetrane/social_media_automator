@@ -51,6 +51,7 @@ Rails.application.routes.draw do
     member do
       post :publish
       post :verify
+      post :mark_posted
       get :audio_search
       get :collaborator_search
     end

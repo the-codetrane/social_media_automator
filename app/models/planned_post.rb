@@ -146,11 +146,6 @@ class PlannedPost < ApplicationRecord
     save(validate: false)
   end
 
-  # Delivered to TikTok as a draft, for the creator to finish and post there.
-  def tiktok_draft_sent?
-    tiktok? && published? && platform_payload&.dig("publish_status") == "SEND_TO_USER_INBOX"
-  end
-
   # Caption and hashtags as one block, ready to paste.
   def caption_with_hashtags
     [ caption, hashtags ].compact_blank.join("\n\n")

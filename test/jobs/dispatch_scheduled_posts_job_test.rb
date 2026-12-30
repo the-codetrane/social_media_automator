@@ -23,8 +23,8 @@ class DispatchScheduledPostsJobTest < ActiveSupport::TestCase
     end
   end
 
-  test "enqueues PublishTikTokPostJob for a due tiktok post" do
-    assert_enqueued_with(job: PublishTikTokPostJob, args: [ planned_posts(:due_tiktok_post).id ]) do
+  test "enqueues a reminder instead of publishing for a due tiktok post" do
+    assert_enqueued_with(job: TikTokReminderJob, args: [ planned_posts(:due_tiktok_post).id ]) do
       DispatchScheduledPostsJob.perform_now
     end
   end

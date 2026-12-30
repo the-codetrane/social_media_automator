@@ -310,37 +310,68 @@ class PlannedPostsControllerTest < ActionDispatch::IntegrationTest
     assert_includes assigns(:planned_posts).map(&:id), planned_posts(:due_tiktok_post).id
   end
 
-  test "show has publish button for tiktok draft post" do
-    sign_in_as(@user)
-    get planned_post_path(planned_posts(:tiktok_draft_post))
-    assert_select "form[action=?]", publish_planned_post_path(planned_posts(:tiktok_draft_post))
-  end
-
-  # Reproduces the production failure: publishing to an unconnected TikTok
-  # account enqueued a job that immediately discarded the post as failed, with
-  # the reason visible only in the server log.
-  test "publish refuses when the platform is not connected" do
+  test "show offers the TikTok Studio steps instead of a publish button" do
     sign_in_as(@user)
     tiktok_post = planned_posts(:tiktok_draft_post)
-    @user.update!(tiktok_access_token: nil, tiktok_open_id: nil)
+    get planned_post_path(tiktok_post)
 
-    assert_no_enqueued_jobs only: PublishTikTokPostJob do
-      post publish_planned_post_path(tiktok_post)
-    end
+    assert_select "form[action=?]", publish_planned_post_path(tiktok_post), count: 0
+    assert_select "a[href=?]", tiktok_post.media_asset.public_url, text: "Download video"
+    assert_select "a[href=?]", PlannedPostsHelper::TIKTOK_STUDIO_UPLOAD_URL
+    assert_select "form[action=?]", mark_posted_planned_post_path(tiktok_post)
+    assert_equal "New track, live from the studio\n\n#blues #livemusic",
+                 css_select("[data-controller=copy]").first["data-copy-text-value"]
+  end
+
+  test "show downloads an uploaded tiktok video through the app" do
+    sign_in_as(@user)
+    tiktok_post = planned_posts(:tiktok_draft_post)
+    tiktok_post.media_asset.file.attach(io: StringIO.new("video bytes"), filename: "reel.mp4", content_type: "video/mp4")
+    get planned_post_path(tiktok_post)
+
+    get css_select("a").find { |link| link.text.strip == "Download video" }["href"]
+    assert_response :success
+    assert_match(/\Aattachment/, response.headers["Content-Disposition"])
+    assert_equal "video bytes", response.body
+  end
+
+  test "show says when a tiktok post is due" do
+    sign_in_as(@user)
+    get planned_post_path(planned_posts(:due_tiktok_post))
+    assert_match "due to be posted to TikTok", response.body
+  end
+
+  test "publish never posts to tiktok" do
+    sign_in_as(@user)
+    post publish_planned_post_path(planned_posts(:tiktok_draft_post))
+    assert_enqueued_jobs 0
+    assert_match "not supported", flash[:alert]
+  end
+
+  test "mark_posted records a tiktok post as published and its video as used" do
+    sign_in_as(@user)
+    tiktok_post = planned_posts(:due_tiktok_post)
+    tiktok_post.mark_failed!("rejected")
+    post mark_posted_planned_post_path(tiktok_post)
 
     assert_redirected_to planned_post_path(tiktok_post)
-    assert_match(/TikTok is not connected/, flash[:alert])
-    assert tiktok_post.reload.draft?, "the post must not be burned"
+    tiktok_post.reload
+    assert tiktok_post.published?
+    assert_not_nil tiktok_post.published_at
+    assert_nil tiktok_post.failure_reason
+    assert_not_nil tiktok_post.media_asset.published_at
+
+    get planned_post_path(tiktok_post)
+    assert_select "form[action=?]", mark_posted_planned_post_path(tiktok_post), count: 0
   end
 
-  test "publish still works when the platform is connected" do
-    sign_in_as(@user)
-    tiktok_post = planned_posts(:tiktok_draft_post)
-    assert @user.reload.tiktok_connected?
+  test "mark_posted refuses other platforms and signed-out visitors" do
+    post mark_posted_planned_post_path(planned_posts(:tiktok_draft_post))
+    assert_redirected_to new_session_path
 
-    assert_enqueued_with(job: PublishTikTokPostJob) do
-      post publish_planned_post_path(tiktok_post)
-    end
+    sign_in_as(@user)
+    post mark_posted_planned_post_path(@planned_post)
+    assert @planned_post.reload.draft?
   end
 
   test "show surfaces the failure reason for a failed post" do
@@ -353,30 +384,6 @@ class PlannedPostsControllerTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match "Publish failed", response.body
     assert_match "User 1 has no TikTok access token", response.body
-  end
-
-  test "publish queues PublishTikTokPostJob for a tiktok post" do
-    sign_in_as(@user)
-    tiktok_post = planned_posts(:tiktok_draft_post)
-
-    assert_enqueued_with(job: PublishTikTokPostJob) do
-      post publish_planned_post_path(tiktok_post)
-    end
-    assert_redirected_to planned_post_path(tiktok_post)
-    assert_match "TikTok", flash[:notice]
-  end
-
-  test "show offers the caption to copy once a tiktok draft is sent" do
-    sign_in_as(@user)
-    tiktok_post = planned_posts(:tiktok_draft_post)
-    get planned_post_path(tiktok_post)
-    assert_select "[data-controller=copy]", count: 0
-
-    tiktok_post.update!(status: :published, published_at: 1.minute.ago, external_post_id: "v_inbox_001",
-                        platform_payload: { "publish_status" => "SEND_TO_USER_INBOX" })
-    get planned_post_path(tiktok_post)
-    assert_equal "New track, live from the studio\n\n#blues #livemusic",
-                 css_select("[data-controller=copy]").first["data-copy-text-value"]
   end
 
   test "show hides the re-verify button for platforms with no verifier" do

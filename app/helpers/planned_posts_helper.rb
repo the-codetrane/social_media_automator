@@ -25,6 +25,16 @@ module PlannedPostsHelper
     end
   end
 
+  TIKTOK_STUDIO_UPLOAD_URL = "https://www.tiktok.com/tiktokstudio/upload"
+
+  # A link that saves the video instead of playing it. Uploaded files go through
+  # the app, because Spaces' public URLs can't ask the browser to download.
+  def tiktok_video_download_url(asset)
+    return asset.public_url unless asset.file.attached?
+
+    rails_storage_proxy_path(asset.file, disposition: "attachment")
+  end
+
   ASSET_GROUP_LABELS = {
     "available" => "Available",
     "reserved"  => "On another scheduled post",

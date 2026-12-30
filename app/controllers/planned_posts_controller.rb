@@ -1,15 +1,14 @@
 # frozen_string_literal: true
 
 class PlannedPostsController < ApplicationController
-  before_action :set_planned_post, only: %i[show edit update publish verify audio_search collaborator_search]
+  before_action :set_planned_post, only: %i[show edit update publish verify mark_posted audio_search collaborator_search]
 
   SORT_COLUMNS = %w[platform scheduled_at published_at created_at].freeze
 
   PUBLISH_JOBS = {
     "instagram" => PublishInstagramPostJob,
     "facebook"  => PublishFacebookPostJob,
-    "youtube"   => PublishYouTubePostJob,
-    "tiktok"    => PublishTikTokPostJob
+    "youtube"   => PublishYouTubePostJob
   }.freeze
 
   def index
@@ -55,9 +54,21 @@ class PlannedPostsController < ApplicationController
     end
 
     job.perform_later(@planned_post.id)
-    redirect_to @planned_post, notice: @planned_post.tiktok? ?
-      "Sending the draft to TikTok. It should reach your TikTok inbox in a few minutes." :
-      "Publishing to #{platform_name} has been queued."
+    redirect_to @planned_post, notice: "Publishing to #{platform_name} has been queued."
+  end
+
+  # TikTok videos are posted by hand in TikTok Studio, so the app has to be told.
+  def mark_posted
+    unless @planned_post.tiktok? && !@planned_post.published? && !@planned_post.canceled?
+      return redirect_to @planned_post, alert: "Only an unpublished TikTok post can be marked as posted."
+    end
+
+    @planned_post.update!(
+      status:           :published,
+      published_at:     Time.current,
+      platform_payload: @planned_post.platform_payload.to_h.except("failure_reason", "failed_at")
+    )
+    redirect_to @planned_post, notice: "Marked as posted to TikTok."
   end
 
   def verify

@@ -1,7 +1,7 @@
 <% content_for :title, "Admin — TikTok" %>
 
 <%= ui_page_header title: "TikTok Connection",
-                   subtitle: "Authorise the app to send draft videos to your TikTok inbox.",
+                   subtitle: "Not needed for posting: TikTok videos are posted by hand in TikTok Studio.",
                    back: { href: admin_users_path, label: "Admin" }, class: "mb-6" %>
 
 <%= render IntegrationCardComponent.new(name: "TikTok Account", connected: @connected,
@@ -50,10 +50,6 @@
       <%= ui_alert "The 365-day refresh token has expired — reconnect to keep publishing.", variant: :danger, class: "mb-0 text-sm" %>
     <% elsif @expires_at.present? %>
       <p class="text-sm text-body-muted">Access token valid until <%= @expires_at.strftime("%b %-d, %Y at %-l:%M %p") %>. Refreshed automatically.</p>
-    <% end %>
-
-    <% unless Current.user.tiktok_can_upload? %>
-      <%= ui_alert "This connection can't send drafts yet. Reconnect below to allow it.", variant: :warning, class: "mb-0 text-sm" %>
     <% end %>
 
     <%= ui_button_to "Refresh access token", admin_tiktok_refresh_token_path, variant: :secondary, outline: true %>

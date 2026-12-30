@@ -9,13 +9,13 @@
       <%# Only Instagram and Facebook have a PostVerifier; offering Re-verify for
           any other platform just queues a job that raises. %>
       <% can_verify = (@planned_post.instagram? || @planned_post.facebook?) && @planned_post.published? && @planned_post.external_post_id.present? %>
-      <% if (@planned_post.instagram? || @planned_post.facebook? || @planned_post.youtube? || @planned_post.tiktok?) && !@planned_post.published? && !@planned_post.canceled? %>
+      <% if (@planned_post.instagram? || @planned_post.facebook? || @planned_post.youtube?) && !@planned_post.published? && !@planned_post.canceled? %>
         <%= form_with url: publish_planned_post_path(@planned_post), method: :post, class: "m-0" do %>
           <%= ui_button type: :submit, variant: :primary do %>
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/>
             </svg>
-            <%= @planned_post.tiktok? ? "Send draft to TikTok" : "Publish to #{platform_display_name(@planned_post.platform)}" %>
+            Publish to <%= platform_display_name(@planned_post.platform) %>
           <% end %>
         <% end %>
       <% end %>
@@ -50,7 +50,7 @@
         <%= ui_alert variant: :danger, class: "mb-6" do %>
           <p class="text-xs font-semibold mb-1">Publish failed</p>
           <p class="text-sm"><%= @planned_post.failure_reason %></p>
-          <% unless @planned_post.platform_connected? %>
+          <% unless @planned_post.tiktok? || @planned_post.platform_connected? %>
             <p class="text-sm mt-2">
               <%= platform_display_name(@planned_post.platform) %> is not connected.
               Connect the account in Admin, then publish again.
@@ -59,18 +59,8 @@
         <% end %>
       <% end %>
 
-      <%# TikTok drafts carry only the video, so the caption has to be pasted in. %>
-      <% if @planned_post.tiktok_draft_sent? %>
-        <%= ui_alert variant: :info, class: "mb-6" do %>
-          <p class="font-medium mb-1">Draft sent to TikTok</p>
-          <p class="text-sm">Open the notification in your TikTok inbox to finish and post it. TikTok doesn't receive the caption, so copy it from here.</p>
-          <% if @planned_post.caption_with_hashtags.present? %>
-            <div class="mt-3 flex items-center gap-3" data-controller="copy" data-copy-text-value="<%= @planned_post.caption_with_hashtags %>">
-              <%= ui_button "Copy caption", type: :button, variant: :primary, size: :sm, data: { action: "copy#copy" } %>
-              <span class="text-sm" role="status" data-copy-target="status"></span>
-            </div>
-          <% end %>
-        <% end %>
+      <% if @planned_post.tiktok? && !@planned_post.published? && !@planned_post.canceled? %>
+        <%= render "tiktok_handoff", planned_post: @planned_post %>
       <% end %>
 
       <%# Media Preview %>

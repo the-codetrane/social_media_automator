@@ -35,16 +35,6 @@ class Admin::TikTok::AuthControllerTest < ActionDispatch::IntegrationTest
     assert params["state"].present?
   end
 
-  test "connect: warns when the connection cannot send drafts" do
-    sign_in_as users(:admin)
-    get admin_tiktok_connect_path
-    assert_no_match "can't send drafts yet", CGI.unescapeHTML(response.body)
-
-    users(:admin).update!(tiktok_scope: "user.info.basic,video.publish")
-    get admin_tiktok_connect_path
-    assert_match "can't send drafts yet", CGI.unescapeHTML(response.body)
-  end
-
   test "connect: non-admin is redirected to root" do
     sign_in_as users(:one)
     get admin_tiktok_connect_path
