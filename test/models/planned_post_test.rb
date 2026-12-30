@@ -66,11 +66,22 @@ class PlannedPostTest < ActiveSupport::TestCase
   # ------------------------------------------------------------------
 
   test "platform_connected? reflects the user's stored credentials" do
-    post = planned_posts(:tiktok_draft_post)
+    post = planned_posts(:draft_post)
     assert post.platform_connected?
 
-    post.user.update!(tiktok_access_token: nil)
+    post.user.update!(instagram_access_token: nil)
     assert_not post.reload.platform_connected?
+  end
+
+  test "platform_connected? for tiktok needs a Buffer key and an admin owner" do
+    post = planned_posts(:tiktok_draft_post)
+
+    Buffer.stub(:api_key, "key") do
+      assert_not post.platform_connected?
+      post.user.update!(admin: true)
+      assert post.platform_connected?
+    end
+    Buffer.stub(:api_key, nil) { assert_not post.platform_connected? }
   end
 
   test "platform_connected? uses the instagram token for facebook posts" do

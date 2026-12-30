@@ -161,9 +161,7 @@ class SocialMediaPostAgent < RubyLLM::Agent
     - Short and punchy: the caption is a hook, not a story.
     - Hard limit: 2,200 characters, but aim for one or two lines.
     - 3–6 hashtags, inline or at the end.
-    - Posts go to the user's TikTok inbox as drafts, without the caption. They finish and post
-      each one in the TikTok app, copying the caption from the planned post. At most 5 unposted
-      drafts are allowed in 24 hours, so don't schedule more than that in a day.
+    - Posts publish on their own through Buffer, usually 3 to 15 minutes after they start.
 
     ## CONTENT BY TYPE
 

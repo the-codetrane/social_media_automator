@@ -322,25 +322,14 @@ class PlannedPostsControllerTest < ActionDispatch::IntegrationTest
   test "publish refuses when the platform is not connected" do
     sign_in_as(@user)
     tiktok_post = planned_posts(:tiktok_draft_post)
-    @user.update!(tiktok_access_token: nil, tiktok_open_id: nil)
 
     assert_no_enqueued_jobs only: PublishTikTokPostJob do
-      post publish_planned_post_path(tiktok_post)
+      Buffer.stub(:api_key, nil) { post publish_planned_post_path(tiktok_post) }
     end
 
     assert_redirected_to planned_post_path(tiktok_post)
     assert_match(/TikTok is not connected/, flash[:alert])
     assert tiktok_post.reload.draft?, "the post must not be burned"
-  end
-
-  test "publish still works when the platform is connected" do
-    sign_in_as(@user)
-    tiktok_post = planned_posts(:tiktok_draft_post)
-    assert @user.reload.tiktok_connected?
-
-    assert_enqueued_with(job: PublishTikTokPostJob) do
-      post publish_planned_post_path(tiktok_post)
-    end
   end
 
   test "show surfaces the failure reason for a failed post" do
@@ -356,27 +345,26 @@ class PlannedPostsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "publish queues PublishTikTokPostJob for a tiktok post" do
+    @user.update!(admin: true)
     sign_in_as(@user)
     tiktok_post = planned_posts(:tiktok_draft_post)
 
     assert_enqueued_with(job: PublishTikTokPostJob) do
-      post publish_planned_post_path(tiktok_post)
+      Buffer.stub(:api_key, "key") { post publish_planned_post_path(tiktok_post) }
     end
     assert_redirected_to planned_post_path(tiktok_post)
     assert_match "TikTok", flash[:notice]
   end
 
-  test "show offers the caption to copy once a tiktok draft is sent" do
+  test "show says when Buffer is posting a tiktok video" do
     sign_in_as(@user)
     tiktok_post = planned_posts(:tiktok_draft_post)
     get planned_post_path(tiktok_post)
-    assert_select "[data-controller=copy]", count: 0
+    assert_no_match "Buffer is posting this", response.body
 
-    tiktok_post.update!(status: :published, published_at: 1.minute.ago, external_post_id: "v_inbox_001",
-                        platform_payload: { "publish_status" => "SEND_TO_USER_INBOX" })
+    tiktok_post.update!(platform_payload: { "buffer" => { "asset_id" => "a1" } })
     get planned_post_path(tiktok_post)
-    assert_equal "New track, live from the studio\n\n#blues #livemusic",
-                 css_select("[data-controller=copy]").first["data-copy-text-value"]
+    assert_match "Buffer is posting this to TikTok", response.body
   end
 
   test "show hides the re-verify button for platforms with no verifier" do

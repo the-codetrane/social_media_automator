@@ -58,7 +58,7 @@ class PlannedPost < ApplicationRecord
   def platform_connected?
     case platform
     when "instagram", "facebook" then user.instagram_connected?
-    when "tiktok"                then user.tiktok_connected?
+    when "tiktok"                then user.admin? && Buffer.configured?
     when "youtube"               then YouTube::AuthService.new.connected?
     else false
     end
@@ -146,12 +146,12 @@ class PlannedPost < ApplicationRecord
     save(validate: false)
   end
 
-  # Delivered to TikTok as a draft, for the creator to finish and post there.
-  def tiktok_draft_sent?
-    tiktok? && published? && platform_payload&.dig("publish_status") == "SEND_TO_USER_INBOX"
+  # True while Buffer is getting a TikTok post ready or sending it.
+  def tiktok_in_progress?
+    tiktok? && (draft? || scheduled?) && platform_payload&.dig(Buffer::TikTokPublisher::STATE_KEY).present?
   end
 
-  # Caption and hashtags as one block, ready to paste.
+  # Caption and hashtags as one block.
   def caption_with_hashtags
     [ caption, hashtags ].compact_blank.join("\n\n")
   end

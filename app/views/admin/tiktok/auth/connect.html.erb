@@ -1,7 +1,7 @@
 <% content_for :title, "Admin — TikTok" %>
 
 <%= ui_page_header title: "TikTok Connection",
-                   subtitle: "Authorise the app to send draft videos to your TikTok inbox.",
+                   subtitle: "Videos are posted to TikTok through Buffer. This direct connection is not used for posting.",
                    back: { href: admin_users_path, label: "Admin" }, class: "mb-6" %>
 
 <%= render IntegrationCardComponent.new(name: "TikTok Account", connected: @connected,
@@ -52,10 +52,6 @@
       <p class="text-sm text-body-muted">Access token valid until <%= @expires_at.strftime("%b %-d, %Y at %-l:%M %p") %>. Refreshed automatically.</p>
     <% end %>
 
-    <% unless Current.user.tiktok_can_upload? %>
-      <%= ui_alert "This connection can't send drafts yet. Reconnect below to allow it.", variant: :warning, class: "mb-0 text-sm" %>
-    <% end %>
-
     <%= ui_button_to "Refresh access token", admin_tiktok_refresh_token_path, variant: :secondary, outline: true %>
     <% if @auth_url %>
       <%= ui_button href: @auth_url, variant: :secondary, outline: true do %>
@@ -64,7 +60,7 @@
       <% end %>
     <% end %>
     <%= ui_button_to "Disconnect", admin_tiktok_disconnect_path, method: :delete, variant: :danger, outline: true,
-                     confirm: "Disconnect TikTok? Scheduled posts will fail until you reconnect." %>
+                     confirm: "Disconnect TikTok? Posting goes through Buffer, so scheduled posts are not affected." %>
   <% elsif @auth_url.nil? %>
     <p class="text-sm text-body-muted">Add credentials for the <%= @mode %> environment to connect.</p>
   <% else %>
