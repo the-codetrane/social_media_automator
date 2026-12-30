@@ -54,11 +54,6 @@ class User < ApplicationRecord
     tiktok_access_token.present? && tiktok_open_id.present?
   end
 
-  # True if the connected account granted permission to receive drafts.
-  def tiktok_can_upload?
-    tiktok_scope.to_s.split(",").include?(TikTok::VideoPublisher::UPLOAD_SCOPE)
-  end
-
   # True if the stored access token has already expired.
   def tiktok_token_expired?
     tiktok_connected? &&
