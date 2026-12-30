@@ -1,0 +1,43 @@
+<%# locals: (timing:) %>
+<%= ui_card class: "mb-8" do %>
+  <h2 class="text-sm font-semibold text-body-muted mb-1">When to post on TikTok</h2>
+  <p class="text-sm text-body mb-4">
+    <% if timing.comparable? %>
+      Compare the times marked “Enough videos”. The median is the middle video, so one hit doesn't skew it.
+    <% else %>
+      Not enough to go on yet. At least two times of day need <%= TikTokTiming::ENOUGH_VIDEOS %> videos each, so try posting at different times.
+    <% end %>
+  </p>
+
+  <% { "Time of day" => timing.by_time, "Day of the week" => timing.by_day }.each do |heading, rows| %>
+    <%= ui_table responsive: true, card: false, class: "mb-6" do |table| %>
+      <% table.with_caption(visible: false) { "TikTok views by #{heading.downcase}" } %>
+      <thead>
+        <tr>
+          <%= ui_table_header heading %>
+          <%= ui_table_header "Videos", class: "text-right" %>
+          <%= ui_table_header "Confidence" %>
+          <%= ui_table_header "Median views", class: "text-right" %>
+          <%= ui_table_header "Range", class: "text-right" %>
+          <%= ui_table_header "Median watch time", class: "text-right" %>
+        </tr>
+      </thead>
+      <tbody>
+        <% rows.each do |row| %>
+          <tr>
+            <td><%= row.name %></td>
+            <td class="text-right"><%= row.count %></td>
+            <td><%= ui_badge(row.enough? ? "Enough videos" : "Too few", variant: (row.enough? ? :success : :secondary)) %></td>
+            <td class="text-right font-semibold"><%= number_with_delimiter(row.median_views.round) %></td>
+            <td class="text-right whitespace-nowrap"><%= row.view_range.uniq.map { |views| number_with_delimiter(views) }.join("–") %></td>
+            <td class="text-right"><%= row.median_seconds_watched ? "#{row.median_seconds_watched.round(1)}s" : "—" %></td>
+          </tr>
+        <% end %>
+      </tbody>
+    <% end %>
+  <% end %>
+
+  <p class="text-xs text-body-muted">
+    Based on <%= pluralize(timing.videos.size, "video") %> at least <%= TikTokVideo::SETTLED_AFTER.in_days.to_i %> days old. Times are Central.
+  </p>
+<% end %>

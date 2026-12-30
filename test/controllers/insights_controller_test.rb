@@ -157,4 +157,38 @@ class InsightsControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to insights_path
     assert_match "Could not load insights", flash[:alert]
   end
+
+  # ---------------------------------------------------------------------------
+  # TikTok
+  # ---------------------------------------------------------------------------
+
+  test "show uses the collected numbers for a tiktok post" do
+    sign_in_as(@user)
+    tiktok_post = planned_posts(:tiktok_draft_post)
+    tiktok_post.update!(status: :published, published_at: 1.day.ago, external_post_id: "753")
+    get insight_path(tiktok_post)
+    assert_redirected_to insights_path
+    assert_match "aren't in yet", flash[:alert]
+
+    tiktok_post.update!(cached_insights: { "permalink" => "https://www.tiktok.com/@x/video/753",
+                                           "metrics" => { "views" => 1775, "average_seconds_watched" => 6.44 } })
+    get insight_path(tiktok_post)
+    assert_response :success
+    assert_match "1,775", response.body
+    assert_match "6.4s", response.body
+    assert_select "a[href=?]", "https://www.tiktok.com/@x/video/753", text: /View on TikTok/
+  end
+
+  test "index compares tiktok posting times once there are videos" do
+    sign_in_as(@user)
+    get insights_path
+    assert_no_match "When to post on TikTok", response.body
+
+    9.times { |i| TikTokVideo.create!(buffer_post_id: i.to_s, views: 1000 + i, published_at: Time.zone.parse("2025-07-28 12:00") + i.minutes) }
+    get insights_path
+    assert_match "When to post on TikTok", response.body
+    assert_match "Not enough to go on yet", response.body
+    assert_match "1,004", response.body
+    assert_match "1,000–1,008", response.body
+  end
 end

@@ -19,6 +19,11 @@ production:
     command: "SolidQueue::Job.clear_finished_in_batches(sleep_between_batches: 0.3)"
     schedule: every hour at minute 12
 
+  collect_tiktok_metrics:
+    class: CollectTikTokMetricsJob
+    queue: default
+    schedule: "0 9 * * *"
+
   inventory_watch:
     class: InventoryWatchJob
     queue: default

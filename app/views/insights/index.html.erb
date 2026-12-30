@@ -45,8 +45,12 @@
             interaction: { mode: "index" },
             elements: { point: { radius: 3, hitRadius: 8 } }
           } %>
-    <p class="text-xs text-body-muted mt-3">Metrics are populated when you view individual post insights. Open a post's detail page to load its data.</p>
+    <p class="text-xs text-body-muted mt-3">Instagram and Facebook numbers load when you open a post's insights. TikTok numbers update once a day.</p>
   <% end %>
+<% end %>
+
+<% if @tiktok_timing.videos.any? %>
+  <%= render "tiktok_timing", timing: @tiktok_timing %>
 <% end %>
 
 <% if @posts.empty? %>

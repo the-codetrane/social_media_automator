@@ -23,6 +23,7 @@ class InsightsController < ApplicationController
     @daily_series   = build_daily_series(posts_with_insights)
     @weekly_series  = build_weekly_series(posts_with_insights)
     @monthly_series = build_monthly_series(posts_with_insights)
+    @tiktok_timing  = TikTokTiming.new
   end
 
   def show
@@ -33,13 +34,22 @@ class InsightsController < ApplicationController
       return
     end
 
-    @insights = if @post.facebook?
-      Facebook::InsightsService.new(@post.user).fetch(@post)
-    else
-      Instagram::InsightsService.new(@post.user).fetch(@post.external_post_id)
-    end
+    if @post.tiktok?
+      # Collected daily, since Buffer has nothing newer in between.
+      if @post.cached_insights.blank?
+        return redirect_to insights_path, alert: "TikTok's numbers for this post aren't in yet. They update once a day."
+      end
 
-    @post.update_column(:cached_insights, @insights)
+      @insights = @post.cached_insights.with_indifferent_access
+    else
+      @insights = if @post.facebook?
+        Facebook::InsightsService.new(@post.user).fetch(@post)
+      else
+        Instagram::InsightsService.new(@post.user).fetch(@post.external_post_id)
+      end
+
+      @post.update_column(:cached_insights, @insights)
+    end
 
     base = PlannedPost.published.where.not(external_post_id: nil)
     @prev_post = base.where("published_at < ?", @post.published_at).order(published_at: :desc).first

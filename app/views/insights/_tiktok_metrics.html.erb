@@ -1,0 +1,10 @@
+<%# locals: (metrics:) %>
+<%= ui_stats columns: 3, label: "TikTok metrics", class: "mb-3" do |stats| %>
+  <% %w[views reach likes comments shares].each do |key| %>
+    <% stats.with_stat label: key.humanize, value: number_with_delimiter(metrics[key]) if metrics.key?(key) %>
+  <% end %>
+  <% if metrics.key?("average_seconds_watched") %>
+    <% stats.with_stat label: "Avg Watch Time", value: "#{metrics["average_seconds_watched"].round(1)}s" %>
+  <% end %>
+<% end %>
+<p class="text-xs text-body-muted">From TikTok through Buffer, updated once a day.</p>
