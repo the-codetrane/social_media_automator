@@ -84,7 +84,7 @@ gem "geocoder", "~> 1.8"
 gem "exifr", "~> 1.3"
 
 # Pagination
-gem "pagy", "~> 43.8"
+gem "pagy", "~> 43.9"
 
 # Web Push notifications (VAPID) [https://github.com/pushpad/web-push]
 gem "web-push"

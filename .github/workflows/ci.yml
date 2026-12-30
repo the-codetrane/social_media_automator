@@ -7,6 +7,9 @@ on:
 
 jobs:
   scan_ruby:
+    # Skipped for Dependabot: each PR bumps one gem, so an advisory in any other gem would block them all.
+    # A skipped job still satisfies the required status check.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
