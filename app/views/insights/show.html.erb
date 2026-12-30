@@ -1,7 +1,8 @@
 <%
   permalink    = @insights[:permalink] || @post.platform_payload&.dig("permalink_url")
   product_type = @insights[:product_type]
-  platform_label = @post.facebook? ? "Facebook" : product_type&.capitalize || "Instagram"
+  platform_name  = @post.instagram? ? "Instagram" : platform_display_name(@post.platform)
+  platform_label = product_type&.capitalize || platform_name
 %>
 
 <div class="max-w-4xl mx-auto">
@@ -14,7 +15,7 @@
     <% header.with_actions do %>
       <% if permalink.present? %>
         <%= ui_button href: permalink, target: "_blank", rel: "noopener", variant: :primary, size: :sm do %>
-          View on <%= @post.facebook? ? "Facebook" : "Instagram" %>
+          View on <%= platform_name %>
         <% end %>
       <% end %>
     <% end %>
@@ -31,6 +32,8 @@
   <%# Platform-specific metrics %>
   <% if @post.facebook? %>
     <%= render "facebook_metrics", post: @post, insights: @insights %>
+  <% elsif @post.tiktok? %>
+    <%= render "tiktok_metrics", metrics: @insights[:metrics] %>
   <% else %>
     <%= render "instagram_metrics", post: @post, insights: @insights %>
   <% end %>

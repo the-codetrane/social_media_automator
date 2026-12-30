@@ -8,9 +8,9 @@
 # saves keep climbing for a few days, and a single early reading understates
 # an evergreen post.
 #
-# Only Instagram and Facebook are supported. YouTube and TikTok have their own
-# analytics APIs and no InsightsService here, so those posts are skipped
-# rather than failed.
+# Only Instagram and Facebook are supported. TikTok's numbers come from
+# CollectTikTokMetricsJob, and YouTube has no InsightsService here, so those
+# posts are skipped rather than failed.
 #
 # Rate limits are the reason this takes an id rather than a batch: Meta counts
 # insights calls per hour per user, and Instagram::ApiClient already retries

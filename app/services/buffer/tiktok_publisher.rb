@@ -16,12 +16,6 @@ module Buffer
     # Allowance for Buffer's clock differing from ours.
     CLOCK_SKEW = 2.minutes
 
-    CHANNELS = <<~GRAPHQL
-      query($organizationId: OrganizationId!) {
-        channels(input: { organizationId: $organizationId }) { id service isDisconnected isLocked }
-      }
-    GRAPHQL
-
     ASSETS = <<~GRAPHQL
       query($organizationId: OrganizationId!, $ids: [AssetId!]!) {
         assets(input: { organizationId: $organizationId, ids: $ids }) { edges { node { id status } } }
@@ -95,7 +89,7 @@ module Buffer
       return unless state["asset_id"] && state["submitted_at"]
 
       since = Time.zone.parse(state["submitted_at"]) - CLOCK_SKEW
-      posts = nodes(@client.query(RECENT_POSTS, organizationId: organization_id, channelId: channel_id)["posts"])
+      posts = nodes(@client.query(RECENT_POSTS, organizationId: channel.organization_id, channelId: channel.id)["posts"])
       posts.find { |post|
         post["status"] != "error" && Time.zone.parse(post["createdAt"]) >= since && same_post?(post)
       }&.fetch("id")
@@ -111,7 +105,7 @@ module Buffer
 
     # Buffer deletes assets that go unused for a week, so a saved one may be gone.
     def ready_asset_id
-      channel_id # Check the channel before uploading anything.
+      channel # Check the channel before uploading anything.
       asset = saved_asset
       asset = upload if asset.nil? || asset["status"] == "failed"
 
@@ -125,7 +119,7 @@ module Buffer
     def saved_asset
       return unless state["asset_id"]
 
-      nodes(@client.query(ASSETS, organizationId: organization_id, ids: [ state["asset_id"] ])["assets"]).first
+      nodes(@client.query(ASSETS, organizationId: channel.organization_id, ids: [ state["asset_id"] ])["assets"]).first
     end
 
     def upload
@@ -133,14 +127,14 @@ module Buffer
       name  = File.basename(URI.decode_uri_component(URI.parse(url).path))
       name += ".mp4" if File.extname(name).blank?
 
-      @client.upload_from_url(url, filename: name, organization_id: organization_id).tap do |asset|
+      @client.upload_from_url(url, filename: name, organization_id: channel.organization_id).tap do |asset|
         save_state("asset_id" => asset["id"], "submitted_at" => nil)
       end
     end
 
     def create_post(asset_id)
       result = @client.query(CREATE_POST, input: {
-        channelId:      channel_id,
+        channelId:      channel.id,
         text:           @planned_post.caption_with_hashtags,
         schedulingType: "automatic",
         mode:           "shareNow",
@@ -188,32 +182,11 @@ module Buffer
       )
     end
 
-    def organization_id
-      channel.fetch(:organization_id)
-    end
-
-    def channel_id
-      channel.fetch(:id)
-    end
-
     def channel
-      @channel ||= begin
-        organizations = @client.query("{ account { organizations { id } } }").dig("account", "organizations")
-        channels = organizations.flat_map do |organization|
-          @client.query(CHANNELS, organizationId: organization["id"])["channels"]
-            .select { |channel| channel["service"] == "tiktok" }
-            .map { |channel| channel.merge("organization_id" => organization["id"]) }
-        end
-
-        raise PermanentError, "Buffer has no TikTok channel. Connect it in Buffer, then publish again." if channels.empty?
-        raise PermanentError, "Buffer has more than one TikTok channel, so it's unclear where to post." if channels.many?
-
-        found = channels.first
-        if found["isDisconnected"] || found["isLocked"]
+      @channel ||= TikTokChannel.find(@client).tap do |channel|
+        unless channel.usable?
           raise PermanentError, "Buffer has lost its TikTok connection. Reconnect it in Buffer, then publish again."
         end
-
-        { id: found["id"], organization_id: found["organization_id"] }
       end
     end
 

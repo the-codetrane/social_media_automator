@@ -23,7 +23,7 @@ class Buffer::TikTokPublisherTest < ActiveSupport::TestCase
 
     def query(document, variables = {})
       case document
-      when Buffer::TikTokPublisher::CHANNELS     then { "channels" => channels }
+      when Buffer::TikTokChannel::CHANNELS     then { "channels" => channels }
       when Buffer::TikTokPublisher::ASSETS       then { "assets" => edges([ { "id" => variables[:ids].first, "status" => asset_status } ]) }
       when Buffer::TikTokPublisher::RECENT_POSTS then { "posts" => edges(posts) }
       when Buffer::TikTokPublisher::CREATE_POST  then create(variables[:input])

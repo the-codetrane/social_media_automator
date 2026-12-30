@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_170000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_030000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -311,6 +311,22 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_170000) do
     t.datetime "updated_at", null: false
     t.index [ "platform", "name" ], name: "index_social_templates_on_platform_and_name", unique: true
     t.index [ "user_id" ], name: "index_social_templates_on_user_id"
+  end
+
+  create_table "tiktok_videos", force: :cascade do |t|
+    t.string "buffer_post_id", null: false
+    t.string "url"
+    t.text "caption"
+    t.datetime "published_at", null: false
+    t.integer "views", default: 0, null: false
+    t.integer "reach"
+    t.integer "likes", default: 0, null: false
+    t.integer "comments", default: 0, null: false
+    t.integer "shares", default: 0, null: false
+    t.float "average_seconds_watched"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index [ "buffer_post_id" ], name: "index_tiktok_videos_on_buffer_post_id", unique: true
   end
 
   create_table "users", force: :cascade do |t|
