@@ -11,8 +11,7 @@
 
     <%= yield :head %>
 
-    <%# Enable PWA manifest for installable apps (make sure to enable in config/routes.rb too!) %>
-    <%#= tag.link rel: "manifest", href: pwa_manifest_path(format: :json) %>
+    <%= tag.link rel: "manifest", href: pwa_manifest_path(format: :json) %>
 
     <%# The same Cain & Co. logo is used here, on the site itself and as the app
         icon in the Meta/Google/TikTok developer portals — reviewers check that
@@ -50,5 +49,6 @@
     </footer>
     <%# data-turbo-confirm opens this dialog instead of the browser confirm(). See application.js. %>
     <%= ui_confirm_dialog %>
+    <%= render "shared/push_prompt" %>
   </body>
 </html>
